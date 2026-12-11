@@ -167,6 +167,15 @@ class abstract_itom(object):
         self.model.TotalTechnologyModelPeriodActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, default=1e20)
         self.model.TotalTechnologyModelPeriodActivityLowerLimit = Param(self.model.REGION, self.model.TECHNOLOGY, default=0)
 
+        #########           MinUtilization Constraints   #############
+
+        self.model.TotalAnnualMinUtilization = Param(self.model.TECHNOLOGY, self.model.YEAR, default=0)
+
+        #########           Retirement Constraints       #############
+
+        self.model.LocalTotalAnnualMaxRetirementInvestment = Param(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
+        self.model.RetirementPenalty = Param(self.model.TECHNOLOGY, self.model.YEAR, default=0)
+
         #########			Emissions & Penalties		#############
 
         self.model.EmissionActivityRatio = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.EMISSION, self.model.MODE_OF_OPERATION, self.model.YEAR, default=0)
@@ -189,6 +198,10 @@ class abstract_itom(object):
         self.model.AccumulatedNewCapacity = Var(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, domain=NonNegativeReals, initialize=0.0)
         self.model.LocalTotalCapacity = Var(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, domain=NonNegativeReals, initialize=0.0)
         self.model.TotalCapacity = Var(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, domain=NonNegativeReals, initialize=0.0)
+
+        #########           Retirement Variables        #############
+
+        self.model.LocalRetireCapacity = Var(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, domain=NonNegativeReals, initialize=0.0)
 
         #########		    Activity Variables 			#############
 
@@ -240,6 +253,12 @@ class abstract_itom(object):
         self.model.ModelPeriodCostByRegion = Var(self.model.REGION, domain=Reals, initialize=0.0)
         self.model.ModelPeriodCost = Var(domain=Reals, initialize=0.0)
 
+        #########          Retirement Costs           #############
+
+        self.model.LocalRetirementCost = Var(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, domain=Reals, initialize=0.0)
+        self.model.LocalDiscountedRetirementCost = Var(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, domain=Reals, initialize=0.0)
+        self.model.DiscountedRetirementCost = Var(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, domain=Reals, initialize=0.0)
+
         #########			Emissions					#############
 
         self.model.LocalTechnologyEmissionByMode = Var(self.model.LOCATION, self.model.TECHNOLOGY, self.model.EMISSION, self.model.MODE_OF_OPERATION, self.model.YEAR, domain=Reals, initialize=0.0)
@@ -274,6 +293,8 @@ class abstract_itom(object):
         self.model.CA4_TotalAnnualCapacity_2 = Constraint(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.CA4_TotalAnnualCapacity_2_rule)
 
         self.model.CA5_ConstraintCapacity = Constraint(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.CA5_ConstraintCapacity_rule)
+
+        self.model.CA6_ConstraintMinUtilization = Constraint(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.CA6_ConstraintMinUtilization_rule)
 
         #########	        Product Balance    	 	#############
 
@@ -335,6 +356,14 @@ class abstract_itom(object):
 
         self.model.OC5_DiscountedOperatingCostsTotalAnnual_2 = Constraint(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.OC5_DiscountedOperatingCostsTotalAnnual_2_rule)
 
+        #########                   Retirement Costs                     #############
+
+        self.model.RC1_LocalRetirementCost = Constraint(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.RC1_LocalRetirementCost_rule)
+
+        self.model.RC2_LocalDiscountedRetirementCost = Constraint(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.RC2_LocalDiscountedRetirementCost_rule)
+
+        self.model.RC3_DiscountedRetirementCost = Constraint(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.RC3_DiscountedRetirementCost_rule)
+
         #########        	Transport Costs 		 	#############
 
         self.model.TC1_LocalTransportCosts = Constraint(self.model.LOCATION, self.model.PRODUCT, self.model.YEAR, rule=self.TC1_LocalTransportCosts_rule)
@@ -358,6 +387,8 @@ class abstract_itom(object):
         self.model.TCC1_TotalAnnualMaxCapacityConstraint = Constraint(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.TCC1_TotalAnnualMaxCapacityConstraint_rule)
 
         self.model.TCC2_TotalAnnualMinCapacityConstraint = Constraint(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.TCC2_TotalAnnualMinCapacityConstraint_rule)
+
+        self.model.TCC3_TotalAnnualMaxRetirementConstraint = Constraint(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.TCC3_TotalAnnualMaxRetirementConstraint_rule)
 
         #########    		New Capacity Constraints  	##############
 
@@ -460,7 +491,7 @@ class abstract_itom(object):
         the total annual capacity for each technology is determined. This is done
         for each location in the modeling period.
         '''
-        return self.model.LocalAccumulatedNewCapacity[l,t,y] + self.model.LocalResidualCapacity[l,t,y] == self.model.LocalTotalCapacity[l,t,y]
+        return self.model.LocalAccumulatedNewCapacity[l,t,y] + self.model.LocalResidualCapacity[l,t,y] - self.model.LocalRetireCapacity[l,t,y] == self.model.LocalTotalCapacity[l,t,y]
 
     def CA4_TotalAnnualCapacity_2_rule(self, model,r,t,y):
         '''
@@ -478,6 +509,16 @@ class abstract_itom(object):
         for which the technology is available.
         '''
         return self.model.LocalActivity[l,t,y] <= self.model.LocalTotalCapacity[l,t,y] * sum(self.model.AvailabilityFactor[r,t,y] * self.model.CapacityToActivityUnit[r,t] * self.model.Geography[r,l] for r in self.model.REGION)
+
+    def CA6_ConstraintMinUtilization_rule(self, model,l,t,y):
+        '''
+        *Constraint:* ensure that technologies operate above a minimum utilization rate.
+        Activity must be at least MinUtilization * TotalCapacity * AvailabilityFactor * CapacityToActivityUnit.
+        Applied per location, but MinUtilization is defined only by technology and year.
+        The minimum utilization is based on the effective available capacity (considering
+        availability factor and capacity-to-activity conversion).
+        '''
+        return self.model.LocalActivity[l,t,y] >= self.model.LocalTotalCapacity[l,t,y] * self.model.TotalAnnualMinUtilization[t,y] * sum(self.model.AvailabilityFactor[r,t,y] * self.model.CapacityToActivityUnit[r,t] * self.model.Geography[r,l] for r in self.model.REGION)
 
 #    def CA5_ConstraintCapacity_rule(self, model,r,t,y):
 #        '''
@@ -729,6 +770,28 @@ class abstract_itom(object):
         '''
         return self.model.DiscountedOperatingCost[r,t,y] == sum(self.model.LocalDiscountedOperatingCost[l,t,y] * self.model.Geography[r,l] for l in self.model.LOCATION)
 
+    #########                   Retirement Costs                     #############
+
+    def RC1_LocalRetirementCost_rule(self, model,l,t,y):
+        '''
+        *Constraint:* the retirement cost for each location, technology, and year
+        is the amount of retired capacity multiplied by the penalty cost.
+        '''
+        return self.model.LocalRetirementCost[l,t,y] == self.model.RetirementPenalty[t,y] * self.model.LocalRetireCapacity[l,t,y]
+
+    def RC2_LocalDiscountedRetirementCost_rule(self, model,l,t,y):
+        '''
+        *Constraint:* retirement cost is discounted back to the first year modeled.
+        '''
+        return self.model.LocalDiscountedRetirementCost[l,t,y] == self.model.LocalRetirementCost[l,t,y] / ((1 + sum(self.model.DiscountRate[r] * self.model.Geography[r,l] for r in self.model.REGION))**(1 + y - (min(self.model.YEAR) - self.model.TimeStep[min(self.model.YEAR)]/2 +1)))
+
+    def RC3_DiscountedRetirementCost_rule(self, model,r,t,y):
+        '''
+        *Constraint:* total discounted retirement cost for each region is the sum
+        of location-level discounted retirement costs.
+        '''
+        return self.model.DiscountedRetirementCost[r,t,y] == sum(self.model.LocalDiscountedRetirementCost[l,t,y] * self.model.Geography[r,l] for l in self.model.LOCATION)
+
     #########       	Transport Costs	 	#############
 
     def TC1_LocalTransportCosts_rule(self, model,l,p,y):
@@ -772,7 +835,7 @@ class abstract_itom(object):
         sum for each technology of investment and operating costs, minus salvage
         costs, to which transport costs for the region are added.
         '''
-        return  self.model.TotalDiscountedCost[r,y] == sum(self.model.DiscountedOperatingCost[r,t,y] + self.model.DiscountedCapitalInvestment[r,t,y] + self.model.DiscountedTechnologyEmissionsPenalty[r,t,y] - self.model.DiscountedSalvageValue[r,t,y] for t in self.model.TECHNOLOGY) + self.model.DiscountedTransportCost[r,y]
+        return  self.model.TotalDiscountedCost[r,y] == sum(self.model.DiscountedOperatingCost[r,t,y] + self.model.DiscountedCapitalInvestment[r,t,y] + self.model.DiscountedTechnologyEmissionsPenalty[r,t,y] - self.model.DiscountedSalvageValue[r,t,y] + self.model.DiscountedRetirementCost[r,t,y] for t in self.model.TECHNOLOGY) + self.model.DiscountedTransportCost[r,y]
 
     def TDC2_ModelPeriodCostByRegion_rule(self, model,r):
         '''
@@ -802,6 +865,13 @@ class abstract_itom(object):
         particular technology allowed in a particular year and region.
         '''
         return self.model.TotalCapacity[r,t,y] >= self.model.TotalAnnualMinCapacity[r,t,y]
+
+    def TCC3_TotalAnnualMaxRetirementConstraint_rule(self, model,l,t,y):
+        '''
+        *Constraint:* there can be a maximum limit on the retirement of capacity
+        for a particular technology in a particular year and location.
+        '''
+        return self.model.LocalRetireCapacity[l,t,y] <= self.model.LocalTotalAnnualMaxRetirementInvestment[l,t,y]
 
     #########    		New Capacity Constraints  	##############
 

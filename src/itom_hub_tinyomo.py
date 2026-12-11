@@ -176,6 +176,19 @@ class itom_hub_tinyomo(object):
 														   ParamName='LocalTotalAnnualMinCapacityInvestment',
 														   ParamsGroup=self.AllParams)
 
+		#########			MinUtilization Constraints		#############
+
+		self.TotalAnnualMinUtilization = Param(self.TECHNOLOGY, self.YEAR, default=0,
+											   ParamName='TotalAnnualMinUtilization', ParamsGroup=self.AllParams)
+
+		#########			Retirement Constraints		#############
+
+		self.LocalTotalAnnualMaxRetirementInvestment = Param(self.LOCATION, self.TECHNOLOGY, self.YEAR, default=0,
+															   ParamName='LocalTotalAnnualMaxRetirementInvestment',
+															   ParamsGroup=self.AllParams)
+		self.RetirementPenalty = Param(self.TECHNOLOGY, self.YEAR, default=0,
+									   ParamName='RetirementPenalty', ParamsGroup=self.AllParams)
+		
 		#########			Activity Constraints		#############
 
 		self.TotalTechnologyAnnualActivityUpperLimit = Param(
@@ -249,6 +262,9 @@ class itom_hub_tinyomo(object):
 
 		self.TotalCapacity = Var(self.REGION, self.TECHNOLOGY, self.YEAR, domain=NonNegativeReals, initialize=0.0,
 								 VarName='TotalCapacity', VarsGroup=self.AllVars)
+
+		self.LocalRetireCapacity = Var(self.LOCATION, self.TECHNOLOGY, self.YEAR, domain=NonNegativeReals, initialize=0.0,
+										VarName='LocalRetireCapacity', VarsGroup=self.AllVars)
 
 		#########		    Activity Variables 			#############
 
@@ -348,6 +364,14 @@ class itom_hub_tinyomo(object):
 										   VarsGroup=self.AllVars)
 		# self.ModelPeriodCost = Var(domain=Reals, initialize=0.0, VarName="ModelPeriodCost", VarsGroup=self.AllVars)
 
+		# Retirement cost variables (allow for negative retirement costs/penalties)
+		self.LocalRetirementCost = Var(self.LOCATION, self.TECHNOLOGY, self.YEAR, domain=Reals, initialize=0.0,
+										VarName='LocalRetirementCost', VarsGroup=self.AllVars)
+		self.LocalDiscountedRetirementCost = Var(self.LOCATION, self.TECHNOLOGY, self.YEAR, domain=Reals, initialize=0.0,
+												  VarName='LocalDiscountedRetirementCost', VarsGroup=self.AllVars)
+		self.DiscountedRetirementCost = Var(self.REGION, self.TECHNOLOGY, self.YEAR, domain=Reals, initialize=0.0,
+											VarName='DiscountedRetirementCost', VarsGroup=self.AllVars)
+		
 		#########			Emissions					#############
 
 		self.LocalTechnologyEmissionByMode = Var(self.LOCATION, self.TECHNOLOGY, self.EMISSION, self.MODE_OF_OPERATION,
@@ -404,7 +428,12 @@ class itom_hub_tinyomo(object):
 		self.CA5_ConstraintCapacity = Constraint(self.LOCATION, self.TECHNOLOGY, self.YEAR,
 												 rule=self.CA5_ConstraintCapacity_rule,
 												 ConsName="CA5_ConstraintCapacity", ConsGroup=self.AllCons)
-
+		self.CA6_ConstraintMinUtilization = Constraint(self.LOCATION, self.TECHNOLOGY, self.YEAR,
+													rule=self.CA6_ConstraintMinUtilization_rule,
+													ConsName='CA6_ConstraintMinUtilization',
+													ConsGroup=self.AllCons,
+													sparse=self._sparse_ca6 if self.sparse_enumeration else None)
+		
 		#########	        Product Balance    	 	#############
 		self.PB1_Production_1 = Constraint(self.LOCATION, self.PRODUCT, self.TECHNOLOGY, self.MODE_OF_OPERATION,
 										   self.YEAR, rule=self.PB1_Production_1_rule, ConsName="PB1_Production_1",
@@ -496,6 +525,24 @@ class itom_hub_tinyomo(object):
 																ConsName="SV2_SalvageValueDiscountedToStartYear",
 																ConsGroup=self.AllCons)
 
+		self.RC1_LocalRetirementCost = Constraint(self.LOCATION, self.TECHNOLOGY, self.YEAR,
+													rule=self.RC1_LocalRetirementCost_rule,
+													ConsName='RC1_LocalRetirementCost',
+													ConsGroup=self.AllCons,
+													sparse=self._sparse_rc1 if self.sparse_enumeration else None)
+
+		self.RC2_LocalDiscountedRetirementCost = Constraint(self.LOCATION, self.TECHNOLOGY, self.YEAR,
+															rule=self.RC2_LocalDiscountedRetirementCost_rule,
+															ConsName='RC2_LocalDiscountedRetirementCost',
+															ConsGroup=self.AllCons,
+															sparse=self._sparse_rc2 if self.sparse_enumeration else None)
+
+		self.RC3_DiscountedRetirementCost = Constraint(self.REGION, self.TECHNOLOGY, self.YEAR,
+														rule=self.RC3_DiscountedRetirementCost_rule,
+														ConsName='RC3_DiscountedRetirementCost',
+														ConsGroup=self.AllCons,
+														sparse=self._sparse_rc3 if self.sparse_enumeration else None)
+		
 		#########        	Operating Costs 		 	#############
 		self.OC1_OperatingCostsVariable = Constraint(self.LOCATION, self.TECHNOLOGY, self.YEAR,
 													 rule=self.OC1_OperatingCostsVariable_rule,
@@ -566,6 +613,12 @@ class itom_hub_tinyomo(object):
 																ConsName="TCC2_TotalAnnualMinCapacityConstraint",
 																ConsGroup=self.AllCons)
 
+		self.TCC3_TotalAnnualMaxRetirementConstraint = Constraint(self.LOCATION, self.TECHNOLOGY, self.YEAR,
+																rule=self.TCC3_TotalAnnualMaxRetirementConstraint_rule,
+																ConsName='TCC3_TotalAnnualMaxRetirementConstraint',
+																ConsGroup=self.AllCons,
+																sparse=self._sparse_tcc3 if self.sparse_enumeration else None)
+		
 		#########    		New Capacity Constraints  	##############
 		self.NCC1_LocalTotalAnnualMaxNewCapacityConstraint = Constraint(self.LOCATION, self.TECHNOLOGY, self.YEAR,
 																		rule=self.NCC1_LocalTotalAnnualMaxNewCapacityConstraint_rule,
@@ -959,16 +1012,17 @@ class itom_hub_tinyomo(object):
 		from before the model period. From the addition of the accumulated new
 		capacity and residual capacity in each year of the modeling period,
 		the total annual capacity for each technology is determined. This is done
-		for each location in the modeling period.
+		for each location in the modeling period. Retired capacity is subtracted.
 		::
 
-			LocalAccumulatedNewCapacity(l, t, y)  + LocalResidualCapacity(l, t, y) == LocalTotalCapacity(l, t, y)
+			LocalAccumulatedNewCapacity(l, t, y)  + LocalResidualCapacity(l, t, y) - LocalRetireCapacity(l, t, y) == LocalTotalCapacity(l, t, y)
 		"""
 
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
 			lhs = [(1, self.LocalAccumulatedNewCapacity.get_index_label(l, t, y)),
-				   (-1, self.LocalTotalCapacity.get_index_label(l, t, y))]
+				   (-1, self.LocalTotalCapacity.get_index_label(l, t, y)),
+				   (1, self.LocalRetireCapacity.get_index_label(l, t, y))]
 			rhs = -1 * self.LocalResidualCapacity.get_value(l, t, y)
 			sense = '=='
 			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -1019,6 +1073,32 @@ class itom_hub_tinyomo(object):
 			rhs = 0
 			sense = '<='
 			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
+		else:
+			return None
+
+	def CA6_ConstraintMinUtilization_rule(self, l, t, y):
+		"""
+		*Constraint:* ensure that technologies operate above a minimum utilization rate.
+		Minimum utilization is applied to the effective available capacity
+		(AvailabilityFactor * CapacityToActivityUnit).
+		::
+
+			LocalActivity(l, t, y) >= TotalAnnualMinUtilization(t, y) * LocalTotalCapacity(l, t, y)
+				* sum(AvailabilityFactor(r, t, y) * CapacityToActivityUnit(r, t) * Geography(r, l) for r in REGION)
+		"""
+		min_util = self.TotalAnnualMinUtilization.get_value(t, y)
+		if min_util != 0:
+			if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
+					(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
+				capacity_factor = sum(self.AvailabilityFactor.get_value(r, t, y) * self.CapacityToActivityUnit.get_value(r, t) *
+										self.Geography.get_value(r, l) for r in self.REGION.data.VALUE)
+				lhs = [(1, self.LocalActivity.get_index_label(l, t, y)),
+						(-1 * min_util * capacity_factor, self.LocalTotalCapacity.get_index_label(l, t, y))]
+				rhs = 0
+				sense = '>='
+				return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
+			else:
+				return None
 		else:
 			return None
 
@@ -1594,6 +1674,67 @@ class itom_hub_tinyomo(object):
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
 
+	def RC1_LocalRetirementCost_rule(self, l, t, y):
+		"""
+		*Constraint:* the retirement cost for each location, technology, and year
+		is the amount of retired capacity multiplied by the penalty cost.
+		::
+
+			LocalRetirementCost(l, t, y) == RetirementPenalty(t, y) * LocalRetireCapacity(l, t, y)
+		"""
+		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
+				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
+			lhs = [(1, self.LocalRetirementCost.get_index_label(l, t, y)),
+					(-1 * self.RetirementPenalty.get_value(t, y), self.LocalRetireCapacity.get_index_label(l, t, y))]
+			rhs = 0
+			sense = '=='
+			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
+		else:
+			return None
+
+	def RC2_LocalDiscountedRetirementCost_rule(self, l, t, y):
+		"""
+		*Constraint:* retirement cost is discounted back to the first year modeled.
+		::
+
+			LocalDiscountedRetirementCost(l, t, y) == LocalRetirementCost(l, t, y) / (
+				(1 + DiscountRate(r)) ** (1 + y - (min(YEAR) - TimeStep(min(YEAR))/2 +1)))
+		"""
+		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
+				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
+			rate_sum = sum(self.DiscountRate.get_value(r) * self.Geography.get_value(r, l) for r in self.REGION.data.VALUE)
+			discount_factor = (1 + rate_sum) ** (1 + y - (min(self.YEAR.data.VALUE) - self.TimeStep.get_value(min(self.YEAR.data.VALUE)) / 2 + 1))
+			lhs = [(1, self.LocalDiscountedRetirementCost.get_index_label(l, t, y)),
+					(-1 / discount_factor, self.LocalRetirementCost.get_index_label(l, t, y))]
+			rhs = 0
+			sense = '=='
+			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
+		else:
+			return None
+
+	def RC3_DiscountedRetirementCost_rule(self, r, t, y):
+		"""
+		*Constraint:* total discounted retirement cost for each region is the sum
+		of location-level discounted retirement costs.
+		::
+
+			DiscountedRetirementCost(r, t, y) == sum(
+				LocalDiscountedRetirementCost(l, t, y) * Geography(r, l) for l in LOCATION)
+		"""
+		if self.HubTechnology.get_value(t) == 1:
+			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 1]
+		elif self.HubTechnology.get_value(t) == 0:
+			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 0]
+		else:
+			return None
+
+		lhs = [(1, self.DiscountedRetirementCost.get_index_label(r, t, y)),
+				(-1, [self.LocalDiscountedRetirementCost.get_index_label(l, t, y) for l in RelevantLocation
+						if self.Geography.get_value(r, l) == 1])]
+		rhs = 0
+		sense = '=='
+		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
+
 	#########        	Operating Costs 		 	#############
 
 	def OC1_OperatingCostsVariable_rule(self, l, t, y):
@@ -1873,12 +2014,13 @@ class itom_hub_tinyomo(object):
 		cache = self.__dict__.setdefault('_tdc1_lhs_cache', {})
 		if (r, y) not in cache:
 			cache[(r, y)] = [(1, self.TotalDiscountedCost.get_index_label(r, y)),
-							 (-1, [self.DiscountedOperatingCost.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
-							 (-1, [self.DiscountedCapitalInvestment.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
-							 (-1, [self.DiscountedTechnologyEmissionsPenalty.get_index_label(r, t, y) for t in
-									 self.TECHNOLOGY.data.VALUE]),
-							 (1, [self.DiscountedSalvageValue.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
-							 (-1, self.DiscountedTransportCost.get_index_label(r, y))]
+				(-1, [self.DiscountedOperatingCost.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
+				(-1, [self.DiscountedCapitalInvestment.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
+				(-1, [self.DiscountedTechnologyEmissionsPenalty.get_index_label(r, t, y) for t in
+						self.TECHNOLOGY.data.VALUE]),
+				(1, [self.DiscountedSalvageValue.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
+				(-1, [self.DiscountedRetirementCost.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),  # ADD THIS LINE
+				(-1, self.DiscountedTransportCost.get_index_label(r, y))]
 		lhs = cache[(r, y)]
 		rhs = 0
 		sense = '=='
@@ -1946,6 +2088,27 @@ class itom_hub_tinyomo(object):
 			rhs = self.TotalAnnualMinCapacity.get_value(r, t, y)
 			sense = '>='
 			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
+		else:
+			return None
+
+	def TCC3_TotalAnnualMaxRetirementConstraint_rule(self, l, t, y):
+		"""
+		*Constraint:* there can be a maximum limit on the retirement of capacity
+		for a particular technology per year and location.
+		::
+
+			LocalRetireCapacity(l, t, y) <= LocalTotalAnnualMaxRetirementInvestment(l, t, y)
+		"""
+		max_retire = self.LocalTotalAnnualMaxRetirementInvestment.get_value(l, t, y)
+		if max_retire != 0:
+			if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
+					(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
+				lhs = [(1, self.LocalRetireCapacity.get_index_label(l, t, y))]
+				rhs = max_retire
+				sense = '<='
+				return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
+			else:
+				return None
 		else:
 			return None
 

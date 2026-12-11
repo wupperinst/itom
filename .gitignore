@@ -188,3 +188,11 @@ cython_debug/
 # PyPI configuration file
 .pypirc
 /.idea
+
+# Claude Code memory files (project context)
+.memory/MEMORY.md
+.memory/*.md
+
+# Refinery Development
+/refinery-development
+
