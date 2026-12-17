@@ -47,6 +47,11 @@ class itom_hub_tinyomo(object):
 		# Dictionary of configuration items
 		self.config = config
 
+		# If True, the constraint blocks that are almost empty (PB1, PB2, PB5, PB6, TF1a, ...) only call their rule
+		# for the positions that can be non-empty, instead of for all positions of the index space (see the
+		# sparse arguments of the constraints and tinyomo.Constraint). The LP file is identical either way.
+		self.sparse_enumeration = bool(((config or {}).get('framework') or {}).get('sparse_enumeration', True))
+
 		# High default max value for inequality constraints
 		# The point is to actually skip such constraints (bounds are enough)
 		# to reduce the size of the LP problem.
@@ -403,11 +408,15 @@ class itom_hub_tinyomo(object):
 		#########	        Product Balance    	 	#############
 		self.PB1_Production_1 = Constraint(self.LOCATION, self.PRODUCT, self.TECHNOLOGY, self.MODE_OF_OPERATION,
 										   self.YEAR, rule=self.PB1_Production_1_rule, ConsName="PB1_Production_1",
-										   ConsGroup=self.AllCons)
+										   ConsGroup=self.AllCons,
+										   sparse=self._sparse_product_balance(self.ProductFromTechnology, True)
+										   if self.sparse_enumeration else None)
 
 		self.PB2_Production_2 = Constraint(self.LOCATION, self.PRODUCT, self.TECHNOLOGY, self.YEAR,
 										   rule=self.PB2_Production_2_rule, ConsName="PB2_Production_2",
-										   ConsGroup=self.AllCons)
+										   ConsGroup=self.AllCons,
+										   sparse=self._sparse_product_balance(self.ProductFromTechnology, False)
+										   if self.sparse_enumeration else None)
 
 		self.PB3_Production_3 = Constraint(self.LOCATION, self.PRODUCT, self.YEAR, rule=self.PB3_Production_3_rule,
 										   ConsName="PB3_Production_3", ConsGroup=self.AllCons)
@@ -420,10 +429,14 @@ class itom_hub_tinyomo(object):
 		#                                   ConsGroup=self.AllCons)
 
 		self.PB5_Use_1 = Constraint(self.LOCATION, self.PRODUCT, self.TECHNOLOGY, self.MODE_OF_OPERATION, self.YEAR,
-									rule=self.PB5_Use_1_rule, ConsName="PB5_Use_1", ConsGroup=self.AllCons)
+									rule=self.PB5_Use_1_rule, ConsName="PB5_Use_1", ConsGroup=self.AllCons,
+									sparse=self._sparse_product_balance(self.ProductToTechnology, True)
+									if self.sparse_enumeration else None)
 
 		self.PB6_Use_2 = Constraint(self.LOCATION, self.PRODUCT, self.TECHNOLOGY, self.YEAR, rule=self.PB6_Use_2_rule,
-									ConsName="PB6_Use_2", ConsGroup=self.AllCons)
+									ConsName="PB6_Use_2", ConsGroup=self.AllCons,
+									sparse=self._sparse_product_balance(self.ProductToTechnology, False)
+									if self.sparse_enumeration else None)
 
 		self.PB7_Use_3 = Constraint(self.LOCATION, self.PRODUCT, self.YEAR, rule=self.PB7_Use_3_rule,
 									ConsName="PB7_Use_3", ConsGroup=self.AllCons)
@@ -437,11 +450,13 @@ class itom_hub_tinyomo(object):
 		#########        	Transport Flows	 	#############
 		self.TF1a_Transport_1a = Constraint(self.LOCATION, self.LOCATION, self.PRODUCT, self.TRANSPORTMODE, self.YEAR,
 											rule=self.TF1a_Transport_1a_rule, ConsName="TF1a_Transport_1a",
-											ConsGroup=self.AllCons, exchange=True)
+											ConsGroup=self.AllCons, exchange=True,
+											sparse=self._sparse_transport_1a if self.sparse_enumeration else None)
 
 		self.TF1b_Transport_1b = Constraint(self.LOCATION, self.LOCATION, self.TRANSPORTMODE, self.YEAR,
 											rule=self.TF1b_Transport_1b_rule, ConsName="TF1b_Transport_1b",
-											ConsGroup=self.AllCons, exchange=True)
+											ConsGroup=self.AllCons, exchange=True,
+											sparse=self._sparse_transport_1b if self.sparse_enumeration else None)
 		self.TF2_Transport_2 = Constraint(self.LOCATION, self.PRODUCT, self.YEAR, rule=self.TF2_Transport_2_rule,
 										  ConsName="TF2_Transport_2", ConsGroup=self.AllCons)
 
@@ -614,7 +629,8 @@ class itom_hub_tinyomo(object):
 														   self.MODE_OF_OPERATION, self.YEAR,
 														   rule=self.E1_LocalEmissionProductionByMode_rule,
 														   ConsName="E1_LocalEmissionProductionByMode",
-														   ConsGroup=self.AllCons)
+														   ConsGroup=self.AllCons,
+														   sparse=self._sparse_emissions_by_mode if self.sparse_enumeration else None)
 
 		self.E2_LocalEmissionProduction = Constraint(self.LOCATION, self.TECHNOLOGY, self.EMISSION, self.YEAR,
 													 rule=self.E2_LocalEmissionProduction_rule,
@@ -672,6 +688,154 @@ class itom_hub_tinyomo(object):
 	#################
 
 	#	write_parameters(self.TechnologyToFromStorage, output_path=self.OutputPath)
+
+	#############################################
+	# Sparse enumeration of constraint positions #
+	#############################################
+	# For some constraint blocks the rule returns None for 99% or more of the positions of the index space.
+	# The methods below list, in ascending order, the index tuples (position of the value in each set of the
+	# constraint) that can be non-empty. They apply the same tests as the rules, with the same Param.get_value()
+	# calls, but on small tables instead of on every position. The rules are still called and decide; a tuple
+	# listed here that the rule rejects costs time only, a tuple missing here would drop a constraint.
+	# Any change to the None conditions of the rules below must be made here too.
+	# tests/test_sparse_enumeration.py checks, on a scenario, that sparse and dense enumeration give the same
+	# constraints; tools/lp_equivalence.py compares two LP files.
+
+	@staticmethod
+	def _set_values(a_set):
+		return [a_set.datadict[k]['VALUE'] for k in range(a_set.len)]
+
+	def _sparse_product_balance(self, product_param, with_modes):
+		'''
+		Index tuples of PB1 (with_modes=True, product_param=ProductFromTechnology), PB5 (True, ProductToTechnology),
+		PB2 (False, ProductFromTechnology) and PB6 (False, ProductToTechnology). Their rules return a constraint only if
+		location and technology are both hub or both not hub, the technology has the product (and the mode, for
+		PB1 and PB5). The year does not matter.
+
+		Returns a function listing (location, product, technology, mode, year) or (location, product, technology, year).
+		'''
+		def index_tuples():
+			locations, products = self._set_values(self.LOCATION), self._set_values(self.PRODUCT)
+			technologies, modes = self._set_values(self.TECHNOLOGY), self._set_values(self.MODE_OF_OPERATION)
+			years = range(self.YEAR.len)
+
+			hub_match = [[(self.HubLocation.get_value(l) == 1 and self.HubTechnology.get_value(t) == 1) or
+						  (self.HubLocation.get_value(l) == 0 and self.HubTechnology.get_value(t) == 0)
+						  for t in technologies] for l in locations]
+			technologies_of_product = [[it for it, t in enumerate(technologies) if product_param.get_value(t, p) == 1]
+										for p in products]
+			modes_of_technology = [[im for im, m in enumerate(modes) if self.ModeForTechnology.get_value(t, m) == 1]
+									for t in technologies]
+
+			for il in range(len(locations)):
+				match = hub_match[il]
+				for ip in range(len(products)):
+					for it in technologies_of_product[ip]:
+						if not match[it]:
+							continue
+						if with_modes:
+							for im in modes_of_technology[it]:
+								for iy in years:
+									yield (il, ip, it, im, iy)
+						else:
+							for iy in years:
+								yield (il, ip, it, iy)
+		return index_tuples
+
+	def _sparse_transport_1a(self):
+		'''
+		Index tuples of TF1a (location 1, location 2, product, transport mode, year). Every branch of its rule that
+		returns a constraint needs TransportRoute(l, ll, p, tr, y) == 1 and a transport mode that is not multi-purpose.
+		TransportRoute.data only holds the rows of the input file, all other values are the default 0.
+		'''
+		constraint_sets = self.TF1a_Transport_1a.sets
+		index_in_set = [s.pos for s in constraint_sets]
+		tuples = [tuple([int(index_in_set[d][key[d]]) for d in range(len(key))])
+				  for key, row in self.TransportRoute.data.items()
+				  if row['VALUE'] == 1 and self.MultiPurposeTransport.get_value(key[3]) == 0]
+		tuples.sort()
+		return tuples
+
+	def _transport_routes(self):
+		'''
+		The routes with TransportRoute == 1, built once for the rules of TF2-TF5 and TC1. Without this table every
+		constraint position searches all locations and all transport modes for existing routes.
+		Returns two dicts of dicts:
+			(origin, product, year) -> {destination: [transport modes]}
+			(destination, product, year) -> {origin: [transport modes]}
+		Destinations/origins and transport modes are in the order of the sets LOCATION and TRANSPORTMODE, i.e. in
+		the order in which the loops of the rules visit them.
+		'''
+		routes = getattr(self, '_transport_routes_cache', None)
+		if routes is None:
+			loc_pos = self.LOCATION.pos
+			tr_pos = self.TRANSPORTMODE.pos
+			keys = [key for key, row in self.TransportRoute.data.items()
+					if row['VALUE'] == 1 and key[0] in loc_pos and key[1] in loc_pos and key[3] in tr_pos]
+			by_origin = {}
+			keys.sort(key=lambda k: (loc_pos[k[0]], loc_pos[k[1]], tr_pos[k[3]]))
+			for ll, l, p, tr, y in keys:
+				by_origin.setdefault((ll, p, y), {}).setdefault(l, []).append(tr)
+			by_destination = {}
+			keys.sort(key=lambda k: (loc_pos[k[1]], loc_pos[k[0]], tr_pos[k[3]]))
+			for ll, l, p, tr, y in keys:
+				by_destination.setdefault((l, p, y), {}).setdefault(ll, []).append(tr)
+			routes = (by_origin, by_destination)
+			self._transport_routes_cache = routes
+		return routes
+
+	def _region_locations(self, r):
+		'''
+		Locations outside (Geography == 0) and inside (Geography == 1) of region r, each as list in the order of the
+		set LOCATION and as set, cached per region: (outside list, inside list, outside set, inside set).
+		'''
+		cache = getattr(self, '_region_locations_cache', None)
+		if cache is None:
+			cache = self._region_locations_cache = {}
+		if r not in cache:
+			outside = [loc for loc in self.LOCATION.data.VALUE if self.Geography.get_value(r, loc) == 0]
+			inside = [loc for loc in self.LOCATION.data.VALUE if self.Geography.get_value(r, loc) == 1]
+			cache[r] = (outside, inside, set(outside), set(inside))
+		return cache[r]
+
+	def _sparse_transport_1b(self):
+		'''
+		Index tuples of TF1b (location 1, location 2, transport mode, year). Its rule returns a constraint only for a
+		multi-purpose transport mode with at least one product with TransportRoute(l, ll, p, tr, y) == 1.
+		TransportRoute.data only holds the rows of the input file, all other values are the default 0.
+		'''
+		constraint_sets = self.TF1b_Transport_1b.sets
+		index_in_set = [s.pos for s in constraint_sets]
+		tuples = {(int(index_in_set[0][key[0]]), int(index_in_set[1][key[1]]),
+				   int(index_in_set[2][key[3]]), int(index_in_set[3][key[4]]))
+				  for key, row in self.TransportRoute.data.items()
+				  if row['VALUE'] == 1 and self.MultiPurposeTransport.get_value(key[3]) == 1}
+		return sorted(tuples)
+
+	def _sparse_emissions_by_mode(self):
+		'''
+		Index tuples of E1 (location, technology, emission, mode of operation, year). Its rule returns a constraint
+		for every emission and year if location and technology are both hub or both not hub and the technology has
+		the mode. Generator, in ascending order.
+		'''
+		locations, technologies = self._set_values(self.LOCATION), self._set_values(self.TECHNOLOGY)
+		modes = self._set_values(self.MODE_OF_OPERATION)
+		emissions, years = range(self.EMISSION.len), range(self.YEAR.len)
+
+		modes_of_technology = [[im for im, m in enumerate(modes) if self.ModeForTechnology.get_value(t, m) == 1]
+							   for t in technologies]
+		for il, l in enumerate(locations):
+			hub_location = self.HubLocation.get_value(l)
+			for it, t in enumerate(technologies):
+				if not modes_of_technology[it]:
+					continue
+				if not ((hub_location == 1 and self.HubTechnology.get_value(t) == 1) or
+						(hub_location == 0 and self.HubTechnology.get_value(t) == 0)):
+					continue
+				for ie in emissions:
+					for im in modes_of_technology[it]:
+						for iy in years:
+							yield (il, it, ie, im, iy)
 
 	def build_lp(self):
 		'''
@@ -914,6 +1078,24 @@ class itom_hub_tinyomo(object):
 		else:
 			return None
 
+	def _technologies_of_product(self, l, p, product_param):
+		"""
+		Technologies (in the order of TECHNOLOGY) that are hub technologies if location l is a hub location,
+		non-hub technologies otherwise, and have product p according to product_param
+		(ProductFromTechnology or ProductToTechnology). The list only depends on the hub flag of the location
+		and on the product, so it is built once for each combination.
+		"""
+
+		hub = self.HubLocation.get_value(l)
+		if hub != 1 and hub != 0:
+			raise ValueError('HubLocation of {} must be 0 or 1, found {}'.format(l, hub))
+		cache = self.__dict__.setdefault('_technologies_of_product_cache', {})
+		key = (hub, p, product_param.name)
+		if key not in cache:
+			cache[key] = [t for t in self.TECHNOLOGY.data.VALUE
+						  if self.HubTechnology.get_value(t) == hub and product_param.get_value(t, p) == 1]
+		return cache[key]
+
 	def PB3_Production_3_rule(self, l, p, y):
 		'''
 		*Constraint:* for each product, year and location, the production by each
@@ -925,11 +1107,7 @@ class itom_hub_tinyomo(object):
 				LocalProductionByTechnology(l, t, p, y) for t in RelevantTechnology)
 		'''
 
-		if self.HubLocation.get_value(l) == 1:
-			RelevantTechnology = [t for t in self.TECHNOLOGY.data.VALUE if self.HubTechnology.get_value(t) == 1]
-		elif self.HubLocation.get_value(l) == 0:
-			RelevantTechnology = [t for t in self.TECHNOLOGY.data.VALUE if self.HubTechnology.get_value(t) == 0]
-		RelevantTechnology = [t for t in RelevantTechnology if self.ProductFromTechnology.get_value(t, p) == 1]
+		RelevantTechnology = self._technologies_of_product(l, p, self.ProductFromTechnology)
 		lhs = [(1, self.LocalProduction.get_index_label(l, p, y)),
 			   (-1, [self.LocalProductionByTechnology.get_index_label(l, t, p, y) for t in RelevantTechnology])]
 		rhs = 0
@@ -1022,11 +1200,7 @@ class itom_hub_tinyomo(object):
 			LocalUse(l, p, y) == sum(LocalUseByTechnology(l, t, p, y) for t in RelevantTechnology)
 		"""
 
-		if self.HubLocation.get_value(l) == 1:
-			RelevantTechnology = [t for t in self.TECHNOLOGY.data.VALUE if self.HubTechnology.get_value(t) == 1]
-		elif self.HubLocation.get_value(l) == 0:
-			RelevantTechnology = [t for t in self.TECHNOLOGY.data.VALUE if self.HubTechnology.get_value(t) == 0]
-		RelevantTechnology = [t for t in RelevantTechnology if self.ProductToTechnology.get_value(t, p) == 1]
+		RelevantTechnology = self._technologies_of_product(l, p, self.ProductToTechnology)
 
 		lhs = [(1, self.LocalUse.get_index_label(l, p, y)),
 			   (-1, [self.LocalUseByTechnology.get_index_label(l, t, p, y) for t in RelevantTechnology])]
@@ -1185,23 +1359,17 @@ class itom_hub_tinyomo(object):
 				TransportRoute(l, ll, p, trm, y) == 1]) for ll in LOCATION) == LocalProduction(l, p, y)
 		"""
 
+		transport = [self.Transport.get_index_label(l, ll, p, tr, y)
+					 for ll, trs in self._transport_routes()[0].get((l, p, y), {}).items()
+					 for tr in trs]
+		lhs = [(1, transport),
+			   (-1, self.LocalProduction.get_index_label(l, p, y))]
+		rhs = 0
 		if self.HubLocation.get_value(l) == 0:
-			self.TransportRoute.get_value(l, 'DELTA_DEMAND', p, 'ONSITE', y)
-			lhs = [(1, [self.Transport.get_index_label(l, ll, p, tr, y) for ll in self.LOCATION.data.VALUE
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE if
-								   self.TransportRoute.get_value(l, ll, p, trm, y) == 1]]),
-				   (-1, self.LocalProduction.get_index_label(l, p, y))]
-			rhs = 0
 			sense = '<='
-			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
 		else:
-			lhs = [(1, [self.Transport.get_index_label(l, ll, p, tr, y) for ll in self.LOCATION.data.VALUE
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE if
-								   self.TransportRoute.get_value(l, ll, p, trm, y) == 1]]),
-				   (-1, self.LocalProduction.get_index_label(l, p, y))]
-			rhs = 0
 			sense = '=='
-			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
+		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
 
 	def TF3_Transport_3_rule(self, l, p, y):
 		"""
@@ -1216,9 +1384,8 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, [self.Transport.get_index_label(ll, l, p, tr, y)
-					for ll in self.LOCATION.data.VALUE
-					for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-							   if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]]),
+					for ll, trs in self._transport_routes()[1].get((l, p, y), {}).items()
+					for tr in trs]),
 			   (-1, self.LocalUse.get_index_label(l, p, y))]
 		rhs = 0
 		sense = '=='
@@ -1236,15 +1403,15 @@ class itom_hub_tinyomo(object):
 													 LOCATION) * Geography(r, l) for l in LOCATION)
 		"""
 
+		outside, inside, outside_set, inside_set = self._region_locations(r)
+		by_origin = self._transport_routes()[0]
 		lhs = [(1, self.Import.get_index_label(r, p, y)),
 
 			   (-1,
 				[self.Transport.get_index_label(ll, l, p, tr, y)
-				 for ll in [loc for loc in self.LOCATION.data.VALUE if self.Geography.get_value(r, loc) == 0]
-				 for l in [loc for loc in self.LOCATION.data.VALUE if self.Geography.get_value(r, loc) == 1]
-				 for tr in
-				 [trm for trm in self.TRANSPORTMODE.data.VALUE if
-				  self.TransportRoute.get_value(ll, l, p, trm, y) == 1]])]
+				 for ll in outside
+				 for l, trs in by_origin.get((ll, p, y), {}).items() if l in inside_set
+				 for tr in trs])]
 
 		rhs = 0
 		sense = '=='
@@ -1262,15 +1429,15 @@ class itom_hub_tinyomo(object):
 				TransportRoute(l, ll, p, trm, y) == 1]) for ll in LOCATION) * Geography(r, l) for l in LOCATION)
 		"""
 
+		outside, inside, outside_set, inside_set = self._region_locations(r)
+		by_origin = self._transport_routes()[0]
 		lhs = [(1, self.Export.get_index_label(r, p, y)),
 
 			   (-1,
 				[self.Transport.get_index_label(l, ll, p, tr, y)
-				 for l in [loc for loc in self.LOCATION.data.VALUE if self.Geography.get_value(r, loc) == 1]
-				 for ll in [loc for loc in self.LOCATION.data.VALUE if self.Geography.get_value(r, loc) == 0]
-				 for tr in
-				 [trm for trm in self.TRANSPORTMODE.data.VALUE if
-				  self.TransportRoute.get_value(l, ll, p, trm, y) == 1]])]
+				 for l in inside
+				 for ll, trs in by_origin.get((l, p, y), {}).items() if ll in outside_set
+				 for tr in trs])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -1577,76 +1744,58 @@ class itom_hub_tinyomo(object):
 					for ll in LOCATION if HubLocation[ll]==1))
 		"""
 
-		if self.HubLocation.get_value(l)==0:
-			lhs = [(1, self.LocalTransportCost.get_index_label(l, p, y)),
+		if self.config['tr_interreg_costs'] not in ('not_product_specific', 'product_specific'):
+			raise ValueError("Unknown value of tr_interreg_costs: " + str(self.config['tr_interreg_costs']))
 
-				([-1 * sum(self.TransportCostByMode.get_value(r, tr, y)
-							* self.Geography.get_value(r, l) for r in self.REGION.data.VALUE)
-					for ll in self.LOCATION.data.VALUE
-					for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-								if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]],
+		regions = self.REGION.data.VALUE
+		by_destination = self._transport_routes()[1].get((l, p, y), {})
+		mode_cost_cache = self.__dict__.setdefault('_tc1_mode_cost_cache', {})
 
-					[self.Transport.get_index_label(ll, l, p, tr, y)
-					for ll in self.LOCATION.data.VALUE
-					for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-								if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]])]
-			rhs = 0
-			sense = '=='
-		else: # for HubLocation[l]==1
-			
-			if self.config['tr_interreg_costs'] == 'not_product_specific':
-				lhs = [(1, self.LocalTransportCost.get_index_label(l, p, y)),
+		# Transport cost per mode of transport into l; the same for every origin and product
+		def mode_cost(tr):
+			key = (l, tr, y)
+			if key not in mode_cost_cache:
+				mode_cost_cache[key] = -1 * sum(self.TransportCostByMode.get_value(r, tr, y)
+												* self.Geography.get_value(r, l) for r in regions)
+			return mode_cost_cache[key]
 
-					([-1 * sum(self.TransportCostByMode.get_value(r, tr, y)
-								* self.Geography.get_value(r, l) for r in self.REGION.data.VALUE)
-						for ll in self.LOCATION.data.VALUE
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-									if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]],
+		lhs = [(1, self.LocalTransportCost.get_index_label(l, p, y)),
 
-						[self.Transport.get_index_label(ll, l, p, tr, y)
-						for ll in self.LOCATION.data.VALUE
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-									if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]]),
+			   ([mode_cost(tr) for ll, trs in by_destination.items() for tr in trs],
 
-					([-1 * sum(sum(self.TransportCostInterReg.get_value(rr, r, tr, y)
-								* self.Geography.get_value(r, l) for r in self.REGION.data.VALUE)
-								* self.Geography.get_value(rr, ll) for rr in self.REGION.data.VALUE)
-						for ll in self.LOCATION.data.VALUE  if self.HubLocation.get_value(ll)==1
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-									if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]],
+				[self.Transport.get_index_label(ll, l, p, tr, y)
+				 for ll, trs in by_destination.items() for tr in trs])]
 
-						[self.Transport.get_index_label(ll, l, p, tr, y)
-						for ll in self.LOCATION.data.VALUE if self.HubLocation.get_value(ll)==1
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-									if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]])]
-				
-			elif self.config['tr_interreg_costs'] == 'product_specific':
-				lhs = [(1, self.LocalTransportCost.get_index_label(l, p, y)),
+		if self.HubLocation.get_value(l) == 1:
+			# Transport between regions occurs between the hub locations
+			geography_l = [self.Geography.get_value(r, l) for r in regions]
+			interreg_cache = {}
 
-					([-1 * sum(self.TransportCostByMode.get_value(r, tr, y)
-								* self.Geography.get_value(r, l) for r in self.REGION.data.VALUE)
-						for ll in self.LOCATION.data.VALUE
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-									if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]],
+			# Sum over the regions of origin, for each mode of transport (does not depend on the origin location)
+			def interreg_cost_by_region(tr):
+				if tr not in interreg_cache:
+					if self.config['tr_interreg_costs'] == 'not_product_specific':
+						interreg_cache[tr] = [sum(self.TransportCostInterReg.get_value(rr, r, tr, y)
+												   * g for r, g in zip(regions, geography_l)) for rr in regions]
+					else: # 'product_specific'
+						interreg_cache[tr] = [sum(self.TransportCostInterReg.get_value(rr, r, tr, p, y)
+												   * g for r, g in zip(regions, geography_l)) for rr in regions]
+				return interreg_cache[tr]
+
+			geography_row = self.__dict__.setdefault('_tc1_geography_row_cache', {})
+
+			def interreg_cost(ll, tr):
+				if ll not in geography_row:
+					geography_row[ll] = [self.Geography.get_value(rr, ll) for rr in regions]
+				return -1 * sum(c * g for c, g in zip(interreg_cost_by_region(tr), geography_row[ll]))
+
+			hub_origins = [(ll, trs) for ll, trs in by_destination.items() if self.HubLocation.get_value(ll) == 1]
+			lhs.append(([interreg_cost(ll, tr) for ll, trs in hub_origins for tr in trs],
 
 						[self.Transport.get_index_label(ll, l, p, tr, y)
-						for ll in self.LOCATION.data.VALUE
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-									if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]]),
-
-					([-1 * sum(sum(self.TransportCostInterReg.get_value(rr, r, tr, p, y)
-								* self.Geography.get_value(r, l) for r in self.REGION.data.VALUE)
-								* self.Geography.get_value(rr, ll) for rr in self.REGION.data.VALUE)
-						for ll in self.LOCATION.data.VALUE  if self.HubLocation.get_value(ll)==1
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-									if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]],
-
-						[self.Transport.get_index_label(ll, l, p, tr, y)
-						for ll in self.LOCATION.data.VALUE if self.HubLocation.get_value(ll)==1
-						for tr in [trm for trm in self.TRANSPORTMODE.data.VALUE
-									if self.TransportRoute.get_value(ll, l, p, trm, y) == 1]])]
-			rhs = 0
-			sense = '=='
+						 for ll, trs in hub_origins for tr in trs]))
+		rhs = 0
+		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
 
 	def TC2_DiscountedLocalTransportCosts_rule(self, l, p, y):
@@ -1720,13 +1869,18 @@ class itom_hub_tinyomo(object):
 					for t in TECHNOLOGY) + DiscountedTransportCost(r, y)
 		"""
 
-		lhs = [(1, self.TotalDiscountedCost.get_index_label(r, y)),
-			   (-1, [self.DiscountedOperatingCost.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
-			   (-1, [self.DiscountedCapitalInvestment.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
-			   (-1, [self.DiscountedTechnologyEmissionsPenalty.get_index_label(r, t, y) for t in
-					 self.TECHNOLOGY.data.VALUE]),
-			   (1, [self.DiscountedSalvageValue.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
-			   (-1, self.DiscountedTransportCost.get_index_label(r, y))]
+		# The left hand side does not depend on t, so it is built once for each region and year. The
+		# index lists are only read when the constraints are written, so they can be shared.
+		cache = self.__dict__.setdefault('_tdc1_lhs_cache', {})
+		if (r, y) not in cache:
+			cache[(r, y)] = [(1, self.TotalDiscountedCost.get_index_label(r, y)),
+							 (-1, [self.DiscountedOperatingCost.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
+							 (-1, [self.DiscountedCapitalInvestment.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
+							 (-1, [self.DiscountedTechnologyEmissionsPenalty.get_index_label(r, t, y) for t in
+									 self.TECHNOLOGY.data.VALUE]),
+							 (1, [self.DiscountedSalvageValue.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
+							 (-1, self.DiscountedTransportCost.get_index_label(r, y))]
+		lhs = cache[(r, y)]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
