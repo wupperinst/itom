@@ -187,3 +187,7 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+/.idea
+
+# Claude Code session log
+CLAUDE.md

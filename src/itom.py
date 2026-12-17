@@ -33,6 +33,9 @@ class abstract_itom(object):
     **Constructor arguments:**
         *InputPath [optional]: string*
             Path to directory of csv input data files. Default: None.
+        *tr_interreg_costs [optional]: string*
+            Not used by this model (no inter-regional transport costs without transport hub).
+            Accepted for the same constructor as abstract_itom_hub. Default: "not_product_specific".
 
     **Public class attributes:**
         *model: Pyomo AbstractModel object*
@@ -84,14 +87,21 @@ class abstract_itom(object):
             - y = YEAR
 
     '''
-    def __init__(self, InputPath=None):
+    def __init__(self, InputPath=None, tr_interreg_costs="not_product_specific"):
 
         # Instantiate pyomo's AbstractModel
         self.model = AbstractModel()
+        # Inter-regional transport costs only exist in the models with transport hub; this model has
+        # no TransportCostInterReg parameter. The argument is accepted so that run.py can create every
+        # model class the same way.
+        self.tr_interreg_costs = tr_interreg_costs
         # Instantiate pyomo's DataPortal
         self.data = DataPortal()
         # Path to directory of csv input data files (optional)
         self.InputPath = InputPath
+        # High default max value for inequality constraints, as in abstract_itom_hub.
+        # Subclasses (e.g. abstract_itom_retrofit_impurities) compare parameters against it.
+        self.HighMaxDefault = 1e20
 
         ###############
         #    Sets     #
@@ -151,20 +161,20 @@ class abstract_itom(object):
         #########			Capacity Constraints		#############
 
 #        self.model.CapacityOfOneTechnologyUnit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
-        self.model.TotalAnnualMaxCapacity = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=1e20)
+        self.model.TotalAnnualMaxCapacity = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=self.HighMaxDefault)
         self.model.TotalAnnualMinCapacity = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
 
         #########			Investment Constraints		#############
 
-        self.model.LocalTotalAnnualMaxCapacityInvestment = Param(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, default=1e20)
+        self.model.LocalTotalAnnualMaxCapacityInvestment = Param(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, default=self.HighMaxDefault)
         self.model.LocalTotalAnnualMinCapacityInvestment = Param(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
 
         #########			Activity Constraints		#############
 
 #        self.model.TotalTechnologyAnnualProductionLowerLimit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.PRODUCT,self.model.YEAR, default=0)
-        self.model.TotalTechnologyAnnualActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=1e20)
+        self.model.TotalTechnologyAnnualActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=self.HighMaxDefault)
         self.model.TotalTechnologyAnnualActivityLowerLimit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
-        self.model.TotalTechnologyModelPeriodActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, default=1e20)
+        self.model.TotalTechnologyModelPeriodActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, default=self.HighMaxDefault)
         self.model.TotalTechnologyModelPeriodActivityLowerLimit = Param(self.model.REGION, self.model.TECHNOLOGY, default=0)
 
         #########			Emissions & Penalties		#############
@@ -172,9 +182,9 @@ class abstract_itom(object):
         self.model.EmissionActivityRatio = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.EMISSION, self.model.MODE_OF_OPERATION, self.model.YEAR, default=0)
         self.model.EmissionsPenalty = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, default=0)
         self.model.AnnualExogenousEmission = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, default=0)
-        self.model.AnnualEmissionLimit = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, mutable=True, default=1e20) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
+        self.model.AnnualEmissionLimit = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, mutable=True, default=self.HighMaxDefault) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
         self.model.ModelPeriodExogenousEmission = Param(self.model.REGION, self.model.EMISSION, default=0)
-        self.model.ModelPeriodEmissionLimit = Param(self.model.REGION, self.model.EMISSION, mutable=True, default=1e20) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
+        self.model.ModelPeriodEmissionLimit = Param(self.model.REGION, self.model.EMISSION, mutable=True, default=self.HighMaxDefault) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
 
         ######################
         #   Model Variables  #

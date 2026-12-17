@@ -22,7 +22,7 @@ ISSN 0301-4215, https://doi.org/10.1016/j.enpol.2011.06.033.
 Repository: https://github.com/OSeMOSYS/OSeMOSYS
 
 # Installation
- - Download the code from this repository or `git clone` it.
+ - Download a [release](https://github.com/wupperinst/itom/releases) (recommended for reproducible model runs) or `git clone` this repository.
  - Install the requirements in a [python virtual environment](https://packaging.python.org/en/latest/guides/installing-using-pip-and-virtual-environments/).
  - Run `python3 src/run.py -s SCENARIO_NAME` from the repo's folder after you have prepared input data in the required format.
 
@@ -34,7 +34,13 @@ However, extensive model applications of the European [petrochemical](https://do
 (including documentation, input and output data) are available on Zenodo.
 
 # Documentation
-A preliminary documentation of the modelling framework is available on [readthedocs](https://itom.readthedocs.io/en/latest/).
+A preliminary documentation of the modelling framework is available on [readthedocs](https://itom.readthedocs.io/en/stable/):
+`stable` documents the latest release, `latest` the current state of the `main` branch.
+
+# Versions
+ITOM releases are numbered following [Semantic Versioning](https://semver.org/), adapted to a model framework.
+The changes in each release, including changes of model results, are listed in [CHANGELOG.md](CHANGELOG.md).
+Each model run records the ITOM version in `output/<scenario>/run_info.yaml`.
 
 # Contributions
 If you'd like to contribute, the [issues page](https://github.com/wupperinst/itom/issues) lists possible extensions and improvements.

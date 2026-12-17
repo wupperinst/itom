@@ -31,4 +31,11 @@
     coretinyomo
     extensiontinyomo
 
+.. toctree::
+    :hidden:
+    :caption: Releases
+    :maxdepth: 1
+
+    changelog
+
 :ref:`genindex`

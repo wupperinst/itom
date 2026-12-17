@@ -30,6 +30,10 @@ class abstract_itom_hub(object):
     **Constructor arguments:**
         *InputPath [optional]: string*
             Path to directory of csv input data files. Default: None.
+        *tr_interreg_costs [optional]: string*
+            "not_product_specific" if TransportCostInterReg is indexed by REGION, REGION, TRANSPORTMODE, YEAR, or
+            "product_specific" if it is also indexed by PRODUCT. run.py sets it from the columns of
+            TransportCostInterReg.csv. Default: "not_product_specific".
 
     **Public class attributes:**
         *model: Pyomo AbstractModel object*
@@ -81,7 +85,7 @@ class abstract_itom_hub(object):
             - y = YEAR
 
     '''
-    def __init__(self, InputPath=None):
+    def __init__(self, InputPath=None, tr_interreg_costs="not_product_specific"):
 
         # Instantiate pyomo's AbstractModel
         self.model = AbstractModel()
@@ -89,7 +93,8 @@ class abstract_itom_hub(object):
         self.data = DataPortal()
         # Path to directory of csv input data files (optional)
         self.InputPath = InputPath
-
+        # Inter-regional transport costs can be "not_product_specific" (default, legacy) or "product_specific".
+        self.tr_interreg_costs = tr_interreg_costs
         # High default max value for inequality constraints
         # The point is to actually skip such constraints (bounds are enough)
         # to reduce the size of the LP problem.
@@ -155,13 +160,17 @@ class abstract_itom_hub(object):
         self.model.FixedCost = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
 
         self.model.TransportCostByMode = Param(self.model.REGION, self.model.TRANSPORTMODE, self.model.YEAR, default=0.0)
-        self.model.TransportCostInterReg = Param(self.model.REGION, self.model.REGION, self.model.TRANSPORTMODE, self.model.YEAR, default=0.0)
+        if self.tr_interreg_costs == "not_product_specific":
+            self.model.TransportCostInterReg = Param(self.model.REGION, self.model.REGION, self.model.TRANSPORTMODE, self.model.YEAR, default=0.0)
+        else: # tr_interreg_costs == "product_specific"
+            self.model.TransportCostInterReg = Param(self.model.REGION, self.model.REGION, self.model.TRANSPORTMODE, self.model.PRODUCT, self.model.YEAR, default=0.0)
 
         #########			Capacity Constraints		#############
 
 #        self.model.CapacityOfOneTechnologyUnit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
         self.model.TotalAnnualMaxCapacity = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=self.HighMaxDefault)
         self.model.TotalAnnualMinCapacity = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
+        self.model.TotalAnnualMaxNewCapacity = Param(self.model.TECHNOLOGY, self.model.YEAR, default=self.HighMaxDefault)
 
         #########			Investment Constraints		#############
 
@@ -182,9 +191,11 @@ class abstract_itom_hub(object):
         self.model.EmissionsPenalty = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, default=0)
         self.model.AnnualExogenousEmission = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, default=0)
         self.model.AnnualEmissionLimit = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, default=self.HighMaxDefault)
+        self.model.TotalAnnualEmissionLimit = Param(self.model.EMISSION, self.model.YEAR, default=self.HighMaxDefault)
 #        self.model.AnnualEmissionLimit = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, mutable=True, default=self.HighMaxDefault) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
         self.model.ModelPeriodExogenousEmission = Param(self.model.REGION, self.model.EMISSION, default=0)
         self.model.ModelPeriodEmissionLimit = Param(self.model.REGION, self.model.EMISSION, default=self.HighMaxDefault)
+        self.model.TotalModelPeriodEmissionLimit = Param(self.model.EMISSION, default=self.HighMaxDefault)        
 #        self.model.ModelPeriodEmissionLimit = Param(self.model.REGION, self.model.EMISSION, mutable=True, default=self.HighMaxDefault) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
 
         ######################
@@ -378,6 +389,7 @@ class abstract_itom_hub(object):
 
         self.model.NCC2_LocalTotalAnnualMinNewCapacityConstraint = Constraint(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, rule=self.NCC2_LocalTotalAnnualMinNewCapacityConstraint_rule)
 
+        self.model.NCC3_TotalAnnualMaxNewCapacityConstraint = Constraint(self.model.TECHNOLOGY, self.model.YEAR, rule=self.NCC3_TotalAnnualMaxNewCapacityConstraint_rule)   
 
         #########   		Annual Activity Constraints	##############
 
@@ -420,6 +432,10 @@ class abstract_itom_hub(object):
         self.model.E9_AnnualEmissionsLimit = Constraint(self.model.REGION, self.model.EMISSION, self.model.YEAR, rule=self.E9_AnnualEmissionsLimit_rule)
 
         self.model.E10_ModelPeriodEmissionsLimit = Constraint(self.model.REGION, self.model.EMISSION, rule=self.E10_ModelPeriodEmissionsLimit_rule)
+
+        self.model.E11_TotalAnnualEmissionsLimit = Constraint(self.model.EMISSION, self.model.YEAR, rule=self.E11_TotalAnnualEmissionsLimit_rule)
+
+        self.model.E12_TotalModelPeriodEmissionsLimit = Constraint(self.model.EMISSION, rule=self.E12_TotalModelPeriodEmissionsLimit_rule)
 
     ###########
     # METHODS #
@@ -865,15 +881,32 @@ class abstract_itom_hub(object):
         cost of transporting the produced product FROM other locations (i.e. cost
         of imports) is the sum of the quantities transported per mode of transport
         multiplied by the specific costs of each mode of transport per region.
-        Transport between regions occurs between the TRANSPORT_HUB locations. The transport
-        cost is defined for each region pair.
+        Transport between regions occurs between the TRANSPORT_HUB locations:
+        for a hub l, transport from a hub ll of region rr additionally costs
+        TransportCostInterReg for the region pair (rr, r). If tr_interreg_costs is
+        "product_specific", TransportCostInterReg is also indexed by product.
+        ::
+
+            if HubLocation[l]==0
+                LocalTransportCost[l,p,y] == sum(sum(Transport[ll,l,p,tr,y] * TransportCostByMode[r,tr,y]
+                    for tr with TransportRoute[ll,l,p,tr,y]==1) for ll in LOCATION)
+
+            if HubLocation[l]==1
+                LocalTransportCost[l,p,y] == (same as above)
+                    + sum(sum(Transport[ll,l,p,tr,y] * TransportCostInterReg[rr,r,tr,y]
+                    for tr with TransportRoute[ll,l,p,tr,y]==1) for hubs ll in region rr)
+
+        where r is the region of l.
         '''
         if self.model.HubLocation[l]==0:
             return self.model.LocalTransportCost[l,p,y] == sum(sum(self.model.Transport[ll,l,p,tr,y] * sum(self.model.TransportCostByMode[r,tr,y] * self.model.Geography[r,l] for r in self.model.REGION) for tr in [trm for trm in self.model.TRANSPORTMODE if self.model.TransportRoute[ll,l,p,trm,y]==1]) for ll in self.model.LOCATION)
         else:
-            return self.model.LocalTransportCost[l,p,y] == (sum(sum(self.model.Transport[ll,l,p,tr,y] * sum(self.model.TransportCostByMode[r,tr,y] * self.model.Geography[r,l] for r in self.model.REGION) for tr in [trm for trm in self.model.TRANSPORTMODE if self.model.TransportRoute[ll,l,p,trm,y]==1]) for ll in self.model.LOCATION)
+            if self.tr_interreg_costs == "not_product_specific":
+                return self.model.LocalTransportCost[l,p,y] == (sum(sum(self.model.Transport[ll,l,p,tr,y] * sum(self.model.TransportCostByMode[r,tr,y] * self.model.Geography[r,l] for r in self.model.REGION) for tr in [trm for trm in self.model.TRANSPORTMODE if self.model.TransportRoute[ll,l,p,trm,y]==1]) for ll in self.model.LOCATION)
                                                             + sum(sum(sum(self.model.Transport[ll,l,p,tr,y] * sum(self.model.TransportCostInterReg[rr,r,tr,y] * self.model.Geography[r,l] for r in self.model.REGION) * self.model.Geography[rr,ll] for rr in self.model.REGION) for tr in [trm for trm in self.model.TRANSPORTMODE if self.model.TransportRoute[ll,l,p,trm,y]==1]) for ll in self.model.LOCATION if self.model.HubLocation[ll]==1))
-
+            else: # if tr_interreg_costs == "product_specific":
+                return self.model.LocalTransportCost[l,p,y] == (sum(sum(self.model.Transport[ll,l,p,tr,y] * sum(self.model.TransportCostByMode[r,tr,y] * self.model.Geography[r,l] for r in self.model.REGION) for tr in [trm for trm in self.model.TRANSPORTMODE if self.model.TransportRoute[ll,l,p,trm,y]==1]) for ll in self.model.LOCATION)
+                                                            + sum(sum(sum(self.model.Transport[ll,l,p,tr,y] * sum(self.model.TransportCostInterReg[rr,r,tr,p,y] * self.model.Geography[r,l] for r in self.model.REGION) * self.model.Geography[rr,ll] for rr in self.model.REGION) for tr in [trm for trm in self.model.TRANSPORTMODE if self.model.TransportRoute[ll,l,p,trm,y]==1]) for ll in self.model.LOCATION if self.model.HubLocation[ll]==1))
 
     def TC2_DiscountedLocalTransportCosts_rule(self, model,l,p,y):
         '''
@@ -971,6 +1004,19 @@ class abstract_itom_hub(object):
                 return Constraint.Skip
         else:
                 return Constraint.Skip
+
+    def NCC3_TotalAnnualMaxNewCapacityConstraint_rule(self, model,t,y):
+        '''
+        *Constraint:* there can be a maximum limit on new commissioned capacity
+        for a particular technology and year (sum of all regions).
+        ::
+
+            sum(NewCapacity[r,t,y] for r in REGION) <= TotalAnnualMaxNewCapacity[t,y]
+        '''
+        if self.model.TotalAnnualMaxNewCapacity[t,y] != self.HighMaxDefault:
+            return sum(self.model.NewCapacity[r,t,y] for r in self.model.REGION) <= self.model.TotalAnnualMaxNewCapacity[t,y]
+        else:
+            return Constraint.Skip
 
     #########   		Annual Activity Constraints	##############
 
@@ -1150,6 +1196,33 @@ class abstract_itom_hub(object):
         '''
         if self.model.ModelPeriodEmissionLimit[r,e] != self.HighMaxDefault:
             return self.model.ModelPeriodEmissions[r,e] <= self.model.ModelPeriodEmissionLimit[r,e]
+        else:
+            return Constraint.Skip
+
+    def E11_TotalAnnualEmissionsLimit_rule(self, model,e,y):
+        '''
+        *Constraint:* for each emission type and year total emissions over all
+        regions should be lower than the emission limit entered by the analyst.
+        ::
+
+            sum(AnnualEmissions[r,e,y] + AnnualExogenousEmission[r,e,y] for r in REGION) <= TotalAnnualEmissionLimit[e,y]
+        '''
+        if self.model.TotalAnnualEmissionLimit[e,y] != self.HighMaxDefault:
+            return sum(self.model.AnnualEmissions[r,e,y] + self.model.AnnualExogenousEmission[r,e,y] for r in self.model.REGION) <= self.model.TotalAnnualEmissionLimit[e,y]
+        else:
+            return Constraint.Skip
+
+    def E12_TotalModelPeriodEmissionsLimit_rule(self, model,e):
+        '''
+        *Constraint:* for each emission type total emissions over all regions
+        and the whole emission period should be lower than the emission limit
+        entered by the analyst.
+        ::
+
+            sum(ModelPeriodEmissions[r,e] for r in REGION) <= TotalModelPeriodEmissionLimit[e]
+        '''
+        if self.model.TotalModelPeriodEmissionLimit[e] != self.HighMaxDefault:
+            return sum(self.model.ModelPeriodEmissions[r,e] for r in self.model.REGION) <= self.model.TotalModelPeriodEmissionLimit[e]
         else:
             return Constraint.Skip
 

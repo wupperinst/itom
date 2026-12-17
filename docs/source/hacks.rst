@@ -142,6 +142,10 @@ To model a defossilisation scenario, the parameter *AnnualEmissionLimit* is set 
 cannot be compensated (e.g. with CCS)\ [#f1]_. But the fossil penalty could also be interpreted in other ways, e.g., as a reverse green premium 
 for recycled/biomass/CO\ :sub:`2`-based feedstock, or simply as a modelling tool to represent an increasing pressure towards defossilisation.
 
+*AnnualEmissionLimit* applies to each region separately. To set a single limit for all regions together, e.g. an EU-wide cap, use the
+parameter *TotalAnnualEmissionLimit* (per year) or *TotalModelPeriodEmissionLimit* (cumulative budget over the modelling period) instead.
+The model then decides in which regions the emissions are reduced (see the Emissions section in the Structure chapter).
+
 .. [#f1] Note that this interpretation is not unproblematic, both since there is double-counting if the fossil input is also released as process 
    emissions in the model (e.g., fossil naphtha combusted for heat in a cracker), and it is paid even if the emissions are stored 
    (through e.g., CCS on process emissions, or CCS on waste incineration at the end-of-life). In a sense, the fossil penalty can then 

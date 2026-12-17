@@ -1,0 +1,9 @@
+param, index, default, unit, description
+EmissionActivityRatio,"REGION, TECHNOLOGY, EMISSION, MODE_OF_OPERATION, YEAR",0,unit of emission / unit of activity,Emission of each emission type per unit of activity of a technology in a given mode of operation.
+EmissionsPenalty,"REGION, EMISSION, YEAR",0,Mio EUR / unit of emission,"Cost of emitting one unit of an emission type, e.g. a CO2 price."
+AnnualExogenousEmission,"REGION, EMISSION, YEAR",0,unit of emission,Emissions in a region and year that are not caused by any modelled technology. They count towards the annual limits.
+ModelPeriodExogenousEmission,"REGION, EMISSION",0,unit of emission,Emissions in a region over the whole modelling period that are not caused by any modelled technology. They count towards the model period limits.
+AnnualEmissionLimit,"REGION, EMISSION, YEAR",1e20,unit of emission,"Maximum emissions (technology and exogenous) of an emission type in a region and year. With the default, no limit applies."
+ModelPeriodEmissionLimit,"REGION, EMISSION",1e20,unit of emission,"Maximum emissions of an emission type in a region over the whole modelling period. With the default, no limit applies."
+TotalAnnualEmissionLimit,"EMISSION, YEAR",1e20,unit of emission,"Maximum emissions (technology and exogenous) of an emission type in a year, summed over all regions. With the default, no limit applies."
+TotalModelPeriodEmissionLimit,EMISSION,1e20,unit of emission,"Maximum emissions of an emission type over the whole modelling period, summed over all regions. With the default, no limit applies."

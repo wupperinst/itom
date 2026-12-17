@@ -24,9 +24,9 @@ class abstract_itom_retrofit_impurities(abstract_itom_retrofit):
     '''
     Subclass of ITOM Retrofit including constraints on impurity levels (e.g. for steel sector modelling).
     '''
-    def __init__(self, InputPath=None):
+    def __init__(self, InputPath=None, tr_interreg_costs="not_product_specific"):
 
-        super().__init__(InputPath=InputPath)
+        super().__init__(InputPath=InputPath, tr_interreg_costs=tr_interreg_costs)
 
         ##############
         # Parameters #
@@ -79,9 +79,9 @@ class abstract_itom_hub_retrofit_impurities(abstract_itom_hub_retrofit):
     '''
     Subclass of ITOM Hub Retrofit including constraints on impurity levels (e.g. for steel sector modelling).
     '''
-    def __init__(self, InputPath=None):
+    def __init__(self, InputPath=None, tr_interreg_costs="not_product_specific"):
 
-        super().__init__(InputPath=InputPath)
+        super().__init__(InputPath=InputPath, tr_interreg_costs=tr_interreg_costs)
 
         ##############
         # Parameters #

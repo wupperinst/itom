@@ -23,9 +23,9 @@ class abstract_itom_retrofit(abstract_itom):
     '''
     Subclass of ITOM including retrofit capabilities.
     '''
-    def __init__(self, InputPath=None):
+    def __init__(self, InputPath=None, tr_interreg_costs="not_product_specific"):
 
-        super().__init__(InputPath=InputPath)
+        super().__init__(InputPath=InputPath, tr_interreg_costs=tr_interreg_costs)
 
         ##############
         # Parameters #
@@ -110,9 +110,9 @@ class abstract_itom_hub_retrofit(abstract_itom_hub):
     '''
     Subclass of ITOM Hub including retrofit capabilities.
     '''
-    def __init__(self, InputPath=None):
+    def __init__(self, InputPath=None, tr_interreg_costs="not_product_specific"):
 
-        super().__init__(InputPath=InputPath)
+        super().__init__(InputPath=InputPath, tr_interreg_costs=tr_interreg_costs)
 
         ##############
         # Parameters #

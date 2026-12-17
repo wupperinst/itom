@@ -25,8 +25,10 @@ from pyomo.environ import value
 from helpers.directory_check import check_directory
 from helpers.data2csv import xlsx2csv
 from helpers.debug_util import debug_infeas
-from helpers.build_input_data import _build_transport_params
+from helpers.build_input_data import _build_transport_params, _check_backward_compatibility_transport_cost
 from helpers.input_data_check import check_input_data
+from helpers.run_info import write_run_info
+from _version import __version__
 
 from itom import abstract_itom, concrete_itom
 from itom_hub import abstract_itom_hub
@@ -98,6 +100,16 @@ check_directory(config['model_run_code'], repo_path)
 input_path = os.path.join(repo_path, 'input', config['model_run_code'])
 output_path = os.path.join(repo_path, 'output', config['model_run_code'])
 
+# Record the ITOM version (and git commit, if available) that produced this run's files
+print('ITOM version ' + __version__)
+write_run_info(output_path, repo_path, args.scope, config)
+
+# The model run needs to know if TransportCostInterReg is indexed by product. In the scopes 'all' and
+# 'prepare_input' this is determined after the input csv files are built (see below), in all other
+# scopes the csv files exist already.
+if args.scope not in ['all', 'prepare_input']:
+    config['tr_interreg_costs'] = _check_backward_compatibility_transport_cost(config, input_path)
+
 # Optimisation solver
 opt = SolverFactory(config['solver']['name'])
 
@@ -130,6 +142,11 @@ if args.scope in ['all', 'prepare_input']:
     csv_path = input_path
     xlsx2csv(input_xlsx, csv_path)
 
+    print('Ensure backward compatibility of TransportCostInterReg...')
+    # Check if TransportCostInterReg parameter is indexed by product (sota) or not (legacy)
+    tr_interreg_costs = _check_backward_compatibility_transport_cost(config, input_path)
+    config['tr_interreg_costs'] = tr_interreg_costs
+
     # Check input data for consistency
     print('Check consistency of input data...')
     #list of sets
@@ -154,16 +171,16 @@ if args.scope in ['all', 'build_lp', 'solve_lp', 'build_and_solve_lp']:
         # Configuration for abstract model
         if not config['processes']['retrofit'] and not config['transport']['hub']:
             print('Building abstract model: NO retrofit, NO transport hub')
-            am = abstract_itom(InputPath=input_path) # Create an abstract model
+            am = abstract_itom(InputPath=input_path, tr_interreg_costs=config['tr_interreg_costs']) # Create an abstract model
         elif not config['processes']['retrofit'] and config['transport']['hub']:
             print('Building abstract model: NO retrofit, WITH transport hub')
-            am = abstract_itom_hub(InputPath=input_path) # Create an abstract model
+            am = abstract_itom_hub(InputPath=input_path, tr_interreg_costs=config['tr_interreg_costs']) # Create an abstract model
         elif config['processes']['retrofit'] and not config['transport']['hub']:
             print('Building abstract model: WITH retrofit, NO transport hub')
-            am = abstract_itom_retrofit(InputPath=input_path) # Create an abstract model
+            am = abstract_itom_retrofit(InputPath=input_path, tr_interreg_costs=config['tr_interreg_costs']) # Create an abstract model
         else:
             print('Building abstract model: WITH retrofit, WITH transport hub, WITH impurities')
-            am = abstract_itom_hub_retrofit_impurities(InputPath=input_path) # Create an abstract model
+            am = abstract_itom_hub_retrofit_impurities(InputPath=input_path, tr_interreg_costs=config['tr_interreg_costs']) # Create an abstract model
 
         am.load_data() # Load input data from csv files
         t2 = time.time()
