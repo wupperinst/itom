@@ -9,7 +9,7 @@ Framework classes
 
 The following inheritance diagrams present the class components of ITOM as implemented in the *src/* folder
 Detailed documentation of the classes, their attributes and methods is available below at the conceptual level 
-and in the :ref:`components` chapter for the concrete implementation.
+and in the :ref:`Framework components <components>` chapter for the concrete implementation.
 
 The class *abstract_itom* provides the tools to build industry models 
 where every location is *directly* linked to every other location.
@@ -391,7 +391,7 @@ be retrofitted (again). In such a case, the same technology name appears in both
 Constraints
 ============
 
-The complete list of constraints (i.e. equations in the framework) is available in the :ref:`components` chapter.
+The complete list of constraints (i.e. equations in the framework) is available in the :ref:`Framework components <components>` chapter.
 
 Core constraints of the model define product flows in the system. There are two categories of 
 flows: production and use of products by technologies.

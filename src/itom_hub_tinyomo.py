@@ -765,9 +765,11 @@ class itom_hub_tinyomo(object):
 		'''
 		The routes with TransportRoute == 1, built once for the rules of TF2-TF5 and TC1. Without this table every
 		constraint position searches all locations and all transport modes for existing routes.
-		Returns two dicts of dicts:
+		Returns two dicts of dicts::
+
 			(origin, product, year) -> {destination: [transport modes]}
 			(destination, product, year) -> {origin: [transport modes]}
+
 		Destinations/origins and transport modes are in the order of the sets LOCATION and TRANSPORTMODE, i.e. in
 		the order in which the loops of the rules visit them.
 		'''
@@ -1024,7 +1026,7 @@ class itom_hub_tinyomo(object):
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
 
 	def CA5_ConstraintCapacity_rule(self, l, t, y):
-		"""
+		r"""
 		*Constraint:* ensure that all technologies have enough capacity
 		available to satisfy an overall yearly demand. Their annual
 		production (rate of activity during any year) has to be less than
@@ -1052,7 +1054,7 @@ class itom_hub_tinyomo(object):
 	#########	        Product Balance    	 	#############
 
 	def PB1_Production_1_rule(self, l, p, t, m, y):
-		"""
+		r"""
 		*Constraint:* the production or output (of a `product`) for each technology,
 		in each mode of operation is determined by multiplying the (rate of) activity
 		to a product output vs. production activity ratio entered by the analyst.
@@ -1314,7 +1316,7 @@ class itom_hub_tinyomo(object):
 			return None
 
 	def TF1b_Transport_1b_rule(self, l, ll, tr, y):
-		"""
+		r"""
 		*Constraint:* for each multi-purpose transport mode, in each year,
 		transport of the sum of relevant purposes from location l to location ll
 		is either smaller or equal to the transport link capacity if a transport

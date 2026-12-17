@@ -20,7 +20,12 @@ sys.path.insert(0, os.path.abspath('../../src'))
 project = 'ITOM'
 copyright = '2025, Wuppertal Institute for Climate, Environment and Energy'
 author = 'Mathieu Saurat'
-release = '0.1'
+# The version is read from src/_version.py, the only place where it is written.
+_version = {}
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', '_version.py')) as _f:
+    exec(_f.read(), _version)
+release = _version['__version__']
+version = release
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
@@ -38,6 +43,9 @@ extensions = [
 
 # Make autodoc display methods in the order they appear in the code istead of alphabetically
 autodoc_member_order = 'bysource'
+# Read the Docs installs only docs/requirements.txt. The model's dependencies are mocked so that
+# autodoc can import the modules and render the docstrings (e.g. the list of constraints).
+autodoc_mock_imports = ['pandas', 'numpy', 'pyomo', 'gurobipy', 'yaml', 'xlrd', 'unicodecsv']
 
 templates_path = ['_templates']
 exclude_patterns = []
