@@ -6,6 +6,8 @@ to use them to build an LP problem.
 The tinyomo ("tiny pyomo") module uses much less memory compared to Pyomo, which is critical with large problems.
 
 @author: mathieusa
+
+Copied from https://github.com/wupperinst/tinyomo, src/tinyomo.py at commit 7a5e22b (branch speedup).
 '''
 
 __all__ = ('Sets', 'Set', 'Params', 'Param', 'Vars', 'Var', 'Constraints', 'Constraint', 'Objective', 'NonNegativeReals', 'Reals')
