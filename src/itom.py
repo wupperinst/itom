@@ -99,6 +99,9 @@ class abstract_itom(object):
         self.data = DataPortal()
         # Path to directory of csv input data files (optional)
         self.InputPath = InputPath
+        # High default max value for inequality constraints, as in abstract_itom_hub.
+        # Subclasses (e.g. abstract_itom_retrofit_impurities) compare parameters against it.
+        self.HighMaxDefault = 1e20
 
         ###############
         #    Sets     #
@@ -158,20 +161,20 @@ class abstract_itom(object):
         #########			Capacity Constraints		#############
 
 #        self.model.CapacityOfOneTechnologyUnit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
-        self.model.TotalAnnualMaxCapacity = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=1e20)
+        self.model.TotalAnnualMaxCapacity = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=self.HighMaxDefault)
         self.model.TotalAnnualMinCapacity = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
 
         #########			Investment Constraints		#############
 
-        self.model.LocalTotalAnnualMaxCapacityInvestment = Param(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, default=1e20)
+        self.model.LocalTotalAnnualMaxCapacityInvestment = Param(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, default=self.HighMaxDefault)
         self.model.LocalTotalAnnualMinCapacityInvestment = Param(self.model.LOCATION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
 
         #########			Activity Constraints		#############
 
 #        self.model.TotalTechnologyAnnualProductionLowerLimit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.PRODUCT,self.model.YEAR, default=0)
-        self.model.TotalTechnologyAnnualActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=1e20)
+        self.model.TotalTechnologyAnnualActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=self.HighMaxDefault)
         self.model.TotalTechnologyAnnualActivityLowerLimit = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.YEAR, default=0)
-        self.model.TotalTechnologyModelPeriodActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, default=1e20)
+        self.model.TotalTechnologyModelPeriodActivityUpperLimit = Param(self.model.REGION, self.model.TECHNOLOGY, default=self.HighMaxDefault)
         self.model.TotalTechnologyModelPeriodActivityLowerLimit = Param(self.model.REGION, self.model.TECHNOLOGY, default=0)
 
         #########			Emissions & Penalties		#############
@@ -179,9 +182,9 @@ class abstract_itom(object):
         self.model.EmissionActivityRatio = Param(self.model.REGION, self.model.TECHNOLOGY, self.model.EMISSION, self.model.MODE_OF_OPERATION, self.model.YEAR, default=0)
         self.model.EmissionsPenalty = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, default=0)
         self.model.AnnualExogenousEmission = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, default=0)
-        self.model.AnnualEmissionLimit = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, mutable=True, default=1e20) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
+        self.model.AnnualEmissionLimit = Param(self.model.REGION, self.model.EMISSION, self.model.YEAR, mutable=True, default=self.HighMaxDefault) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
         self.model.ModelPeriodExogenousEmission = Param(self.model.REGION, self.model.EMISSION, default=0)
-        self.model.ModelPeriodEmissionLimit = Param(self.model.REGION, self.model.EMISSION, mutable=True, default=1e20) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
+        self.model.ModelPeriodEmissionLimit = Param(self.model.REGION, self.model.EMISSION, mutable=True, default=self.HighMaxDefault) # Param(mutable=True) allows to change the value of this parameter dynamically after the parameter has been constructed.
 
         ######################
         #   Model Variables  #
