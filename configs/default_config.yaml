@@ -1,6 +1,6 @@
 ## Config File for WI EDM ReInvest
 ##
-version: '0.1'
+# The ITOM version is defined in src/_version.py and recorded in output/<scenario>/run_info.yaml.
 logging_level: INFO
 
 ##### MODEL

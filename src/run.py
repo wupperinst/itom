@@ -27,6 +27,8 @@ from helpers.data2csv import xlsx2csv
 from helpers.debug_util import debug_infeas
 from helpers.build_input_data import _build_transport_params, _check_backward_compatibility_transport_cost
 from helpers.input_data_check import check_input_data
+from helpers.run_info import write_run_info
+from _version import __version__
 
 from itom import abstract_itom, concrete_itom
 from itom_hub import abstract_itom_hub
@@ -97,6 +99,10 @@ check_directory(config['model_run_code'], repo_path)
 # Generate paths to other folders
 input_path = os.path.join(repo_path, 'input', config['model_run_code'])
 output_path = os.path.join(repo_path, 'output', config['model_run_code'])
+
+# Record the ITOM version (and git commit, if available) that produced this run's files
+print('ITOM version ' + __version__)
+write_run_info(output_path, repo_path, args.scope, config)
 
 # The model run needs to know if TransportCostInterReg is indexed by product. In the scopes 'all' and
 # 'prepare_input' this is determined after the input csv files are built (see below), in all other
