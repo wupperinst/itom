@@ -3,5 +3,5 @@ CapacityToActivityUnit,"REGION, TECHNOLOGY",1,"unit of output (activity) / unit 
 AvailabilityFactor,"REGION, TECHNOLOGY, YEAR",1,fraction of hours in year,Maximum time technology may run for the whole year. Often used to simulate planned outages. The model will choose when to run or not to run.
 OperationalLife,"REGION, TECHNOLOGY",1,years,Operational lifespan of a process in years.
 LocalResidualCapacity,"LOCATION, TECHNOLOGY, YEAR",0,GJ or Mt,The capacity left over from periods prior to the modeling period.
-InputActivityRatio,"REGION, TECHNOLOGY, PRODUCT, YEAR",0,Ratio,The input (use) of product per unit of activity for each technology (i.e. inverse efficiency).
-OutputActivityRatio,"REGION, TECHNOLOGY, PRODUCT, YEAR",0,Ratio,Ratio of output to activity. Should be 1 for a technology/process and its primary output product. Can be different than 1 for a technology/process and its secondary output products.
+InputActivityRatio,"REGION, TECHNOLOGY, PRODUCT, MODE_OF_OPERATION, YEAR",0,Ratio,The input (use) of product per unit of activity for each technology (i.e. inverse efficiency).
+OutputActivityRatio,"REGION, TECHNOLOGY, PRODUCT, MODE_OF_OPERATION, YEAR",0,Ratio,Ratio of output to activity. Should be 1 for a technology/process and its primary output product. Can be different than 1 for a technology/process and its secondary output products.
