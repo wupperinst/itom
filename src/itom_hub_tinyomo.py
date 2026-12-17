@@ -793,8 +793,8 @@ class itom_hub_tinyomo(object):
 		if cache is None:
 			cache = self._region_locations_cache = {}
 		if r not in cache:
-			outside = [loc for loc in self.LOCATION.data.VALUE if self.Geography.get_value(r, loc) == 0]
-			inside = [loc for loc in self.LOCATION.data.VALUE if self.Geography.get_value(r, loc) == 1]
+			outside = [loc for loc in self.LOCATION.values if self.Geography.get_value(r, loc) == 0]
+			inside = [loc for loc in self.LOCATION.values if self.Geography.get_value(r, loc) == 1]
 			cache[r] = (outside, inside, set(outside), set(inside))
 		return cache[r]
 
@@ -836,6 +836,27 @@ class itom_hub_tinyomo(object):
 					for im in modes_of_technology[it]:
 						for iy in years:
 							yield (il, it, ie, im, iy)
+
+	def _regions_of(self, l):
+		"""
+		Regions r with Geography(r, l) != 0, with that value, in the order of REGION; cached per location.
+		Sums of the form sum(X(r, ...) * Geography(r, l) for r in REGION) only need these regions.
+		"""
+		cache = self.__dict__.setdefault('_regions_of_cache', {})
+		if l not in cache:
+			cache[l] = [(r, self.Geography.get_value(r, l)) for r in self.REGION.values
+						if self.Geography.get_value(r, l) != 0]
+		return cache[l]
+
+	def _modes_of(self, t):
+		"""
+		Modes m with ModeForTechnology(t, m) == 1, in the order of MODE_OF_OPERATION; cached per technology.
+		The rules only read the list.
+		"""
+		cache = self.__dict__.setdefault('_modes_of_cache', {})
+		if t not in cache:
+			cache[t] = [m for m in self.MODE_OF_OPERATION.values if self.ModeForTechnology.get_value(t, m) == 1]
+		return cache[t]
 
 	def build_lp(self):
 		'''
@@ -879,7 +900,7 @@ class itom_hub_tinyomo(object):
 			sum(ModelPeriodCostByRegion(r) for r in REGION)
 		"""
 
-		obj = [(1, [self.ModelPeriodCostByRegion.get_index_label(r) for r in self.REGION.data.VALUE])]
+		obj = [(1, [self.ModelPeriodCostByRegion.get_index_label(r) for r in self.REGION.values])]
 		return obj
 
 	###############
@@ -898,9 +919,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.HubTechnology.get_value(t) == 1:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 1]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 1]
 		elif self.HubTechnology.get_value(t) == 0:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 0]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 0]
 
 		lhs = [(1, self.NewCapacity.get_index_label(r, t, y)),
 			   (-1, [self.LocalNewCapacity.get_index_label(l, t, y) for l in RelevantLocation
@@ -925,9 +946,9 @@ class itom_hub_tinyomo(object):
 				((self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
 			lhs = [(1, self.LocalAccumulatedNewCapacity.get_index_label(l, t, y)),
 				   (-1,
-					[self.LocalNewCapacity.get_index_label(l, t, yy) for yy in self.YEAR.data.VALUE if ((y - yy < sum(
-						self.OperationalLife.get_value(r, t) * self.Geography.get_value(r, l) for r in
-						self.REGION.data.VALUE)) and (y - yy >= 0))])]
+					[self.LocalNewCapacity.get_index_label(l, t, yy) for yy in self.YEAR.values if ((y - yy < sum(
+						self.OperationalLife.get_value(r, t) * g for r, g in
+						self._regions_of(l))) and (y - yy >= 0))])]
 			rhs = 0
 			sense = '=='
 			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -944,9 +965,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.HubTechnology.get_value(t) == 1:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 1]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 1]
 		elif self.HubTechnology.get_value(t) == 0:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 0]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 0]
 		lhs = [(1, self.AccumulatedNewCapacity.get_index_label(r, t, y)),
 			   (-1, [self.LocalAccumulatedNewCapacity.get_index_label(l, t, y) for l in RelevantLocation
 					 if self.Geography.get_value(r, l) == 1])]
@@ -987,9 +1008,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.HubTechnology.get_value(t) == 1:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 1]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 1]
 		elif self.HubTechnology.get_value(t) == 0:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 0]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 0]
 		lhs = [(1, self.TotalCapacity.get_index_label(r, t, y)),
 			   (-1, [self.LocalTotalCapacity.get_index_label(l, t, y) for l in RelevantLocation
 					 if self.Geography.get_value(r, l) == 1])]
@@ -1015,7 +1036,7 @@ class itom_hub_tinyomo(object):
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
 			lhs = [(1, self.LocalActivity.get_index_label(l, t, y)),
 				   (-1 * sum(self.AvailabilityFactor.get_value(r, t, y) * self.CapacityToActivityUnit.get_value(r, t) *
-							 self.Geography.get_value(r, l) for r in self.REGION.data.VALUE),
+							 g for r, g in self._regions_of(l)),
 					self.LocalTotalCapacity.get_index_label(l, t, y))]
 			rhs = 0
 			sense = '<='
@@ -1043,7 +1064,7 @@ class itom_hub_tinyomo(object):
 			if self.ModeForTechnology.get_value(t, m) == 1 and self.ProductFromTechnology.get_value(t, p) == 1:
 				lhs = [(1, self.LocalProductionByMode.get_index_label(l, t, p, m, y)),
 					   (-1 * sum(self.OutputActivityRatio.get_value(r, t, p, m, y) *
-								 self.Geography.get_value(r, l) for r in self.REGION.data.VALUE),
+								 g for r, g in self._regions_of(l)),
 						self.LocalActivityByMode.get_index_label(l, t, m, y))]
 				rhs = 0
 				sense = '=='
@@ -1065,8 +1086,7 @@ class itom_hub_tinyomo(object):
 
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
-			ModeOfOperation = [m for m in self.MODE_OF_OPERATION.data.VALUE if
-							   self.ModeForTechnology.get_value(t, m) == 1]
+			ModeOfOperation = self._modes_of(t)
 			if self.ProductFromTechnology.get_value(t, p) == 1:
 				lhs = [(1, self.LocalProductionByTechnology.get_index_label(l, t, p, y)),
 					   (-1, [self.LocalProductionByMode.get_index_label(l, t, p, m, y) for m in ModeOfOperation])]
@@ -1092,7 +1112,7 @@ class itom_hub_tinyomo(object):
 		cache = self.__dict__.setdefault('_technologies_of_product_cache', {})
 		key = (hub, p, product_param.name)
 		if key not in cache:
-			cache[key] = [t for t in self.TECHNOLOGY.data.VALUE
+			cache[key] = [t for t in self.TECHNOLOGY.values
 						  if self.HubTechnology.get_value(t) == hub and product_param.get_value(t, p) == 1]
 		return cache[key]
 
@@ -1126,8 +1146,8 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.Production.get_index_label(r, p, y)),
-			   ([-1 * self.Geography.get_value(r, l) for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l)==0],
-				[self.LocalProduction.get_index_label(l, p, y) for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l)==0])]
+			   ([-1 * self.Geography.get_value(r, l) for l in self.LOCATION.values if self.HubLocation.get_value(l)==0],
+				[self.LocalProduction.get_index_label(l, p, y) for l in self.LOCATION.values if self.HubLocation.get_value(l)==0])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -1138,7 +1158,7 @@ class itom_hub_tinyomo(object):
 	#        location is added to determine the total regional production of
 	#        each product by technology.
 	#        '''
-	#        return self.ProductionByTechnology[r,t,p,y] == sum(self.LocalProductionByTechnology[l,t,p,y] * self.Geography[r,l] for l in self.LOCATION.data.VALUE)
+	#        return self.ProductionByTechnology[r,t,p,y] == sum(self.LocalProductionByTechnology[l,t,p,y] * self.Geography[r,l] for l in self.LOCATION.values)
 
 	def PB5_Use_1_rule(self, l, p, t, m, y):
 		"""
@@ -1156,8 +1176,8 @@ class itom_hub_tinyomo(object):
 			if self.ModeForTechnology.get_value(t, m) == 1 and self.ProductToTechnology.get_value(t, p) == 1:
 				lhs = [(1, self.LocalUseByMode.get_index_label(l, t, p, m, y)),
 					   (-1 * sum(
-						   self.InputActivityRatio.get_value(r, t, p, m, y) * self.Geography.get_value(r, l) for r in
-						   self.REGION.data.VALUE), self.LocalActivityByMode.get_index_label(l, t, m, y))]
+						   self.InputActivityRatio.get_value(r, t, p, m, y) * g for r, g in
+						   self._regions_of(l)), self.LocalActivityByMode.get_index_label(l, t, m, y))]
 				rhs = 0
 				sense = '=='
 				return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -1178,8 +1198,7 @@ class itom_hub_tinyomo(object):
 
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
-			ModeOfOperation = [m for m in self.MODE_OF_OPERATION.data.VALUE if
-							   self.ModeForTechnology.get_value(t, m) == 1]
+			ModeOfOperation = self._modes_of(t)
 			if self.ProductToTechnology.get_value(t, p) == 1:
 				lhs = [(1, self.LocalUseByTechnology.get_index_label(l, t, p, y)),
 					   (-1, [self.LocalUseByMode.get_index_label(l, t, p, m, y) for m in ModeOfOperation])]
@@ -1218,8 +1237,8 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.Use.get_index_label(r, p, y)),
-			   ([-1 * self.Geography.get_value(r, l) for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l)==0],
-				[self.LocalUse.get_index_label(l, p, y) for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l)==0])]
+			   ([-1 * self.Geography.get_value(r, l) for l in self.LOCATION.values if self.HubLocation.get_value(l)==0],
+				[self.LocalUse.get_index_label(l, p, y) for l in self.LOCATION.values if self.HubLocation.get_value(l)==0])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -1313,9 +1332,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.MultiPurposeTransport.get_value(tr) == 1:
-			RELEVANT_PRODUCT_to_ll = [p for p in self.PRODUCT.data.VALUE if
+			RELEVANT_PRODUCT_to_ll = [p for p in self.PRODUCT.values if
 									  self.TransportRoute.get_value(l, ll, p, tr, y) == 1]
-			RELEVANT_PRODUCT_from_ll = [p for p in self.PRODUCT.data.VALUE if
+			RELEVANT_PRODUCT_from_ll = [p for p in self.PRODUCT.values if
 										self.TransportRoute.get_value(ll, l, p, tr, y) == 1]
 			if RELEVANT_PRODUCT_to_ll == [] and RELEVANT_PRODUCT_from_ll == []:
 				return None
@@ -1461,8 +1480,8 @@ class itom_hub_tinyomo(object):
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
 
 			lhs = [(1, self.LocalCapitalInvestment.get_index_label(l, t, y)),
-				   (-1 * sum(self.CapitalCost.get_value(r, t, y) * self.Geography.get_value(r, l) for r in
-							 self.REGION.data.VALUE),
+				   (-1 * sum(self.CapitalCost.get_value(r, t, y) * g for r, g in
+							 self._regions_of(l)),
 					self.LocalNewCapacity.get_index_label(l, t, y))]
 			rhs = 0
 			sense = '=='
@@ -1485,8 +1504,8 @@ class itom_hub_tinyomo(object):
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
 			lhs = [(1, self.LocalDiscountedCapitalInvestment.get_index_label(l, t, y)),
-				   (-1 / ((1 + sum(self.DiscountRate.get_value(r) * self.Geography.get_value(r, l)
-								   for r in self.REGION.data.VALUE)) ** (y - min(self.YEAR.data.VALUE))),
+				   (-1 / ((1 + sum(self.DiscountRate.get_value(r) * g
+								   for r, g in self._regions_of(l))) ** (y - min(self.YEAR.values))),
 					self.LocalCapitalInvestment.get_index_label(l, t, y))]
 			rhs = 0
 			sense = '=='
@@ -1505,9 +1524,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.HubTechnology.get_value(t) == 1:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 1]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 1]
 		elif self.HubTechnology.get_value(t) == 0:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 0]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 0]
 
 		lhs = [(1, self.DiscountedCapitalInvestment.get_index_label(r, t, y)),
 			   (-1, [self.LocalDiscountedCapitalInvestment.get_index_label(l, t, y) for l in RelevantLocation
@@ -1538,11 +1557,11 @@ class itom_hub_tinyomo(object):
 
 		if (self.DepreciationMethod.get_value(r) == 1) and (
 				(y + self.TimeStep.get_value(y) / 2 + self.OperationalLife.get_value(r, t) - 1) > (
-				max(self.YEAR.data.VALUE) + self.TimeStep.get_value(max(self.YEAR.data.VALUE)) / 2)) and (
+				max(self.YEAR.values) + self.TimeStep.get_value(max(self.YEAR.values)) / 2)) and (
 				self.DiscountRate.get_value(r) > 0):
 			lhs = [(1, self.SalvageValue.get_index_label(r, t, y)),
 				   (-1 * self.CapitalCost.get_value(r, t, y) * (1 - (((1 + self.DiscountRate.get_value(r)) ** (
-						   max(self.YEAR.data.VALUE) + self.TimeStep.get_value(max(self.YEAR.data.VALUE)) / 2 - (
+						   max(self.YEAR.values) + self.TimeStep.get_value(max(self.YEAR.values)) / 2 - (
 						   y - self.TimeStep.get_value(y) / 2 + 1) + 1) - 1) / (
 																			 (1 + self.DiscountRate.get_value(r)) **
 																			 self.OperationalLife.get_value(r,
@@ -1554,13 +1573,13 @@ class itom_hub_tinyomo(object):
 
 		elif (self.DepreciationMethod.get_value(r) == 1 and (
 				(y + self.TimeStep.get_value(y) / 2 + self.OperationalLife.get_value(r, t) - 1) > (
-				max(self.YEAR.data.VALUE) + self.TimeStep.get_value(max(self.YEAR.data.VALUE)) / 2)) and
+				max(self.YEAR.values) + self.TimeStep.get_value(max(self.YEAR.values)) / 2)) and
 			  self.DiscountRate.get_value(r) == 0) or (self.DepreciationMethod.get_value(r) == 2 and (
 				(y + self.TimeStep.get_value(y) / 2 + self.OperationalLife.get_value(r, t) - 1) > (
-				max(self.YEAR.data.VALUE) + self.TimeStep.get_value(max(self.YEAR.data.VALUE)) / 2))):
+				max(self.YEAR.values) + self.TimeStep.get_value(max(self.YEAR.values)) / 2))):
 
 			lhs = [(1, self.SalvageValue.get_index_label(r, t, y)),
-				   (-1 * self.CapitalCost.get_value(r, t, y) * (1 - (max(self.YEAR.data.VALUE) + self.TimeStep.get_value(max(self.YEAR.data.VALUE))/2 - (y - self.TimeStep.get_value(y)/2 +1) + 1) /
+				   (-1 * self.CapitalCost.get_value(r, t, y) * (1 - (max(self.YEAR.values) + self.TimeStep.get_value(max(self.YEAR.values))/2 - (y - self.TimeStep.get_value(y)/2 +1) + 1) /
 																self.OperationalLife.get_value(r, t)),
 					self.SalvageValue.get_index_label(r, t, y))]
 			rhs = 0
@@ -1588,8 +1607,8 @@ class itom_hub_tinyomo(object):
 
 		lhs = [(1, self.DiscountedSalvageValue.get_index_label(r, t, y)),
 			   (-1 / ((1 + self.DiscountRate.get_value(r)) ** (
-					   1 + max(self.YEAR.data.VALUE) + self.TimeStep.get_value(max(self.YEAR.data.VALUE)) / 2 - (
-					   min(self.YEAR.data.VALUE) - self.TimeStep.get_value(min(self.YEAR.data.VALUE)) / 2 + 1))),
+					   1 + max(self.YEAR.values) + self.TimeStep.get_value(max(self.YEAR.values)) / 2 - (
+					   min(self.YEAR.values) - self.TimeStep.get_value(min(self.YEAR.values)) / 2 + 1))),
 				self.SalvageValue.get_index_label(r, t, y))]
 		rhs = 0
 		sense = '=='
@@ -1610,12 +1629,11 @@ class itom_hub_tinyomo(object):
 
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
-			ModeOfOperation = [m for m in self.MODE_OF_OPERATION.data.VALUE if
-							   self.ModeForTechnology.get_value(t, m) == 1]
+			ModeOfOperation = self._modes_of(t)
 
 			lhs = [(1, self.LocalVariableOperatingCost.get_index_label(l, t, y)),
-				   ([-1 * sum(self.VariableCost.get_value(r, t, m, y) * self.Geography.get_value(r, l)
-							  for r in self.REGION.data.VALUE) for m in ModeOfOperation],
+				   ([-1 * sum(self.VariableCost.get_value(r, t, m, y) * g
+							  for r, g in self._regions_of(l)) for m in ModeOfOperation],
 					[self.LocalActivityByMode.get_index_label(l, t, m, y) for m in ModeOfOperation])]
 			rhs = 0
 			sense = '=='
@@ -1637,8 +1655,8 @@ class itom_hub_tinyomo(object):
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
 			lhs = [(1, self.LocalFixedOperatingCost.get_index_label(l, t, y)),
-				   (-1 * sum(self.FixedCost.get_value(r, t, y) * self.Geography.get_value(r, l) for r in
-							 self.REGION.data.VALUE),
+				   (-1 * sum(self.FixedCost.get_value(r, t, y) * g for r, g in
+							 self._regions_of(l)),
 					self.LocalTotalCapacity.get_index_label(l, t, y))]
 			rhs = 0
 			sense = '=='
@@ -1682,10 +1700,10 @@ class itom_hub_tinyomo(object):
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
 			lhs = [(1, self.LocalDiscountedOperatingCost.get_index_label(l, t, y)),
-				   (-1 / ((1 + sum(self.DiscountRate.get_value(r) * self.Geography.get_value(r, l)
-								   for r in self.REGION.data.VALUE)) ** (
-								  1 + y - (min(self.YEAR.data.VALUE) - self.TimeStep.get_value(
-							  min(self.YEAR.data.VALUE)) / 2 + 1))),
+				   (-1 / ((1 + sum(self.DiscountRate.get_value(r) * g
+								   for r, g in self._regions_of(l))) ** (
+								  1 + y - (min(self.YEAR.values) - self.TimeStep.get_value(
+							  min(self.YEAR.values)) / 2 + 1))),
 					self.LocalOperatingCost.get_index_label(l, t, y))]
 			rhs = 0
 			sense = '=='
@@ -1706,9 +1724,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.HubTechnology.get_value(t) == 1:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 1]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 1]
 		elif self.HubTechnology.get_value(t) == 0:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 0]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 0]
 		lhs = [(1, self.DiscountedOperatingCost.get_index_label(r, t, y)),
 			   (-1, [self.LocalDiscountedOperatingCost.get_index_label(l, t, y) for l in RelevantLocation
 					 if self.Geography.get_value(r, l) == 1])]
@@ -1747,7 +1765,7 @@ class itom_hub_tinyomo(object):
 		if self.config['tr_interreg_costs'] not in ('not_product_specific', 'product_specific'):
 			raise ValueError("Unknown value of tr_interreg_costs: " + str(self.config['tr_interreg_costs']))
 
-		regions = self.REGION.data.VALUE
+		regions = self.REGION.values
 		by_destination = self._transport_routes()[1].get((l, p, y), {})
 		mode_cost_cache = self.__dict__.setdefault('_tc1_mode_cost_cache', {})
 
@@ -1813,10 +1831,10 @@ class itom_hub_tinyomo(object):
 
 		lhs = [(1, self.LocalDiscountedTransportCost.get_index_label(l, p, y)),
 			   (-1 / ((1 + sum(self.DiscountRate.get_value(r) *
-							   self.Geography.get_value(r, l) for r in self.REGION.data.VALUE)) ** (
-							  1 + y - (min(self.YEAR.data.VALUE) -
+							   g for r, g in self._regions_of(l))) ** (
+							  1 + y - (min(self.YEAR.values) -
 									   self.TimeStep.get_value(
-										   min(self.YEAR.data.VALUE)) / 2 + 1))),
+										   min(self.YEAR.values)) / 2 + 1))),
 				self.LocalTransportCost.get_index_label(l, p, y))]
 		rhs = 0
 		sense = '=='
@@ -1834,7 +1852,7 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.DiscountedTransportCostByProduct.get_index_label(r, p, y)),
-			   (-1, [self.LocalDiscountedTransportCost.get_index_label(l, p, y) for l in self.LOCATION.data.VALUE
+			   (-1, [self.LocalDiscountedTransportCost.get_index_label(l, p, y) for l in self.LOCATION.values
 					 if self.Geography.get_value(r, l) == 1])]
 		rhs = 0
 		sense = '=='
@@ -1850,7 +1868,7 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.DiscountedTransportCost.get_index_label(r, y)),
-			   (-1, [self.DiscountedTransportCostByProduct.get_index_label(r, p, y) for p in self.PRODUCT.data.VALUE])]
+			   (-1, [self.DiscountedTransportCostByProduct.get_index_label(r, p, y) for p in self.PRODUCT.values])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -1874,11 +1892,11 @@ class itom_hub_tinyomo(object):
 		cache = self.__dict__.setdefault('_tdc1_lhs_cache', {})
 		if (r, y) not in cache:
 			cache[(r, y)] = [(1, self.TotalDiscountedCost.get_index_label(r, y)),
-							 (-1, [self.DiscountedOperatingCost.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
-							 (-1, [self.DiscountedCapitalInvestment.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
+							 (-1, [self.DiscountedOperatingCost.get_index_label(r, t, y) for t in self.TECHNOLOGY.values]),
+							 (-1, [self.DiscountedCapitalInvestment.get_index_label(r, t, y) for t in self.TECHNOLOGY.values]),
 							 (-1, [self.DiscountedTechnologyEmissionsPenalty.get_index_label(r, t, y) for t in
-									 self.TECHNOLOGY.data.VALUE]),
-							 (1, [self.DiscountedSalvageValue.get_index_label(r, t, y) for t in self.TECHNOLOGY.data.VALUE]),
+									 self.TECHNOLOGY.values]),
+							 (1, [self.DiscountedSalvageValue.get_index_label(r, t, y) for t in self.TECHNOLOGY.values]),
 							 (-1, self.DiscountedTransportCost.get_index_label(r, y))]
 		lhs = cache[(r, y)]
 		rhs = 0
@@ -1895,7 +1913,7 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.ModelPeriodCostByRegion.get_index_label(r)),
-			   (-1, [self.TotalDiscountedCost.get_index_label(r, y) for y in self.YEAR.data.VALUE])]
+			   (-1, [self.TotalDiscountedCost.get_index_label(r, y) for y in self.YEAR.values])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -1909,7 +1927,7 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.ModelPeriodCost.get_index_label()),
-			   (-1, [self.ModelPeriodCostByRegion.get_index_label(r) for r in self.REGION.data.VALUE])]
+			   (-1, [self.ModelPeriodCostByRegion.get_index_label(r) for r in self.REGION.values])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -2001,7 +2019,7 @@ class itom_hub_tinyomo(object):
 		sum(NewCapacity(r, t, y) for r in REGION) <= TotalAnnualMaxNewCapacity(t, y)
 		"""
 		if self.TotalAnnualMaxNewCapacity.get_value(t, y) != self.HighMaxDefault:
-			lhs = [(1, [self.NewCapacity.get_index_label(r, t, y) for r in self.REGION.data.VALUE])]
+			lhs = [(1, [self.NewCapacity.get_index_label(r, t, y) for r in self.REGION.values])]
 			rhs = self.TotalAnnualMaxNewCapacity.get_value(t, y)
 			sense = '<='
 			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -2021,8 +2039,7 @@ class itom_hub_tinyomo(object):
 
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
-			ModeOfOperation = [m for m in self.MODE_OF_OPERATION.data.VALUE if
-							   self.ModeForTechnology.get_value(t, m) == 1]
+			ModeOfOperation = self._modes_of(t)
 			lhs = [(1, self.LocalActivity.get_index_label(l, t, y)),
 				   (-1, [self.LocalActivityByMode.get_index_label(l, t, m, y) for m in ModeOfOperation])]
 			rhs = 0
@@ -2041,9 +2058,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.HubTechnology.get_value(t) == 1:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 1]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 1]
 		elif self.HubTechnology.get_value(t) == 0:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 0]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 0]
 		lhs = [(1, self.Activity.get_index_label(r, t, y)),
 			   ([-1 * self.Geography.get_value(r, l) for l in RelevantLocation],
 				[self.LocalActivity.get_index_label(l, t, y) for l in RelevantLocation])]
@@ -2106,7 +2123,7 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.ModelPeriodActivity.get_index_label(r, t)),
-			   (-1, [self.Activity.get_index_label(r, t, y) for y in self.YEAR.data.VALUE])]
+			   (-1, [self.Activity.get_index_label(r, t, y) for y in self.YEAR.values])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -2163,11 +2180,11 @@ class itom_hub_tinyomo(object):
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
 			if self.ModeForTechnology.get_value(t, m) == 1:
-				if sum(self.EmissionActivityRatio.get_value(r, t, e, m, y) * self.Geography.get_value(r, l) for r in
-					   self.REGION.data.VALUE) != 0:
+				if sum(self.EmissionActivityRatio.get_value(r, t, e, m, y) * g for r, g in
+					   self._regions_of(l)) != 0:
 					lhs = [(1, self.LocalTechnologyEmissionByMode.get_index_label(l, t, e, m, y)),
 						   (-1 * sum(self.EmissionActivityRatio.get_value(r, t, e, m, y) *
-									 self.Geography.get_value(r, l) for r in self.REGION.data.VALUE),
+									 g for r, g in self._regions_of(l)),
 							self.LocalActivityByMode.get_index_label(l, t, m, y))]
 					rhs = 0
 					sense = '=='
@@ -2195,8 +2212,7 @@ class itom_hub_tinyomo(object):
 
 		if ((self.HubLocation.get_value(l) == 1) and (self.HubTechnology.get_value(t) == 1)) or (
 				(self.HubLocation.get_value(l) == 0) and (self.HubTechnology.get_value(t) == 0)):
-			ModeOfOperation = [m for m in self.MODE_OF_OPERATION.data.VALUE if
-							   self.ModeForTechnology.get_value(t, m) == 1]
+			ModeOfOperation = self._modes_of(t)
 			lhs = [(1, self.LocalTechnologyEmission.get_index_label(l, t, e, y)),
 				   (-1, [self.LocalTechnologyEmissionByMode.get_index_label(l, t, e, m, y) for m in ModeOfOperation])]
 			rhs = 0
@@ -2216,9 +2232,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.HubTechnology.get_value(t) == 1:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 1]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 1]
 		elif self.HubTechnology.get_value(t) == 0:
-			RelevantLocation = [l for l in self.LOCATION.data.VALUE if self.HubLocation.get_value(l) == 0]
+			RelevantLocation = [l for l in self.LOCATION.values if self.HubLocation.get_value(l) == 0]
 		lhs = [(1, self.AnnualTechnologyEmission.get_index_label(r, t, e, y)),
 			   (-1, [self.LocalTechnologyEmission.get_index_label(l, t, e, y) for l in RelevantLocation
 					 if self.Geography.get_value(r, l) == 1])]
@@ -2255,7 +2271,7 @@ class itom_hub_tinyomo(object):
 
 		lhs = [(1, self.AnnualTechnologyEmissionsPenalty.get_index_label(r, t, y)),
 			   (-1, [self.AnnualTechnologyEmissionPenaltyByEmission.get_index_label(r, t, e, y) for e in
-					 self.EMISSION.data.VALUE])]
+					 self.EMISSION.values])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -2273,9 +2289,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.DiscountedTechnologyEmissionsPenalty.get_index_label(r, t, y)),
-			   (-1 / ((1 + self.DiscountRate.get_value(r)) ** (1 + y - (min(self.YEAR.data.VALUE) -
+			   (-1 / ((1 + self.DiscountRate.get_value(r)) ** (1 + y - (min(self.YEAR.values) -
 																		self.TimeStep.get_value(
-																			min(self.YEAR.data.VALUE)) / 2 + 1))),
+																			min(self.YEAR.values)) / 2 + 1))),
 				self.AnnualTechnologyEmissionsPenalty.get_index_label(r, t, y))]
 		rhs = 0
 		sense = '=='
@@ -2290,7 +2306,7 @@ class itom_hub_tinyomo(object):
 			AnnualEmissions(r, e, y) == sum(AnnualTechnologyEmission(r, t, e, y) for t in TECHNOLOGY)
 		"""
 		lhs = [(1, self.AnnualEmissions.get_index_label(r, e, y)),
-			   (-1, [self.AnnualTechnologyEmission.get_index_label(r, t, e, y) for t in self.TECHNOLOGY.data.VALUE])]
+			   (-1, [self.AnnualTechnologyEmission.get_index_label(r, t, e, y) for t in self.TECHNOLOGY.values])]
 		rhs = 0
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -2306,7 +2322,7 @@ class itom_hub_tinyomo(object):
 		"""
 
 		lhs = [(1, self.ModelPeriodEmissions.get_index_label(r, e)),
-			   (-1, [self.AnnualEmissions.get_index_label(r, e, y) for y in self.YEAR.data.VALUE])]
+			   (-1, [self.AnnualEmissions.get_index_label(r, e, y) for y in self.YEAR.values])]
 		rhs = self.ModelPeriodExogenousEmission.get_value(r, e)
 		sense = '=='
 		return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
@@ -2355,9 +2371,9 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.TotalAnnualEmissionLimit.get_value(e, y) != self.HighMaxDefault:
-			lhs = [(1, [self.AnnualEmissions.get_index_label(r, e, y) for r in self.REGION.data.VALUE])]
+			lhs = [(1, [self.AnnualEmissions.get_index_label(r, e, y) for r in self.REGION.values])]
 			rhs = [(1, self.TotalAnnualEmissionLimit.get_value(e, y)),
-					(-1, [self.AnnualExogenousEmission.get_value(r, e, y) for r in self.REGION.data.VALUE])]
+					(-1, [self.AnnualExogenousEmission.get_value(r, e, y) for r in self.REGION.values])]
 			sense = '<='
 			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
 		else:
@@ -2374,7 +2390,7 @@ class itom_hub_tinyomo(object):
 		"""
 
 		if self.TotalModelPeriodEmissionLimit.get_value(e) != self.HighMaxDefault:
-			lhs = [(1, [self.ModelPeriodEmissions.get_index_label(r, e) for r in self.REGION.data.VALUE])]
+			lhs = [(1, [self.ModelPeriodEmissions.get_index_label(r, e) for r in self.REGION.values])]
 			rhs = self.TotalModelPeriodEmissionLimit.get_value(e)
 			sense = '<='
 			return {'lhs': lhs, 'rhs': rhs, 'sense': sense}
