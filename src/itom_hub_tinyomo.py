@@ -33,6 +33,11 @@ class itom_hub_tinyomo(object):
 			Path to directory of csv input data files. Default: None.
 		*OutputPath [optional]: string*
 			Path to directory where the LP model files and model result files will be saved. Default: None.
+		*config [optional]: dict*
+			Configuration of the model run. The model reads, among others, config['tr_interreg_costs']:
+			"not_product_specific" if TransportCostInterReg is indexed by REGION, REGION, TRANSPORTMODE, YEAR, or
+			"product_specific" if it is also indexed by PRODUCT. run.py sets it from the columns of
+			TransportCostInterReg.csv. Default: None.
 
 	**Public class attributes:**
 		tbc
@@ -1742,8 +1747,11 @@ class itom_hub_tinyomo(object):
 		cost of transporting the produced product FROM other locations (i.e. cost
 		of imports) is the sum of the quantities transported per mode of transport
 		multiplied by the specific costs of each mode of transport  per region. 
-		Transport between regions occurs between the TRANSPORT_HUB locations. 
-		The transport cost is defined for each region pair.
+		Transport between regions occurs between the TRANSPORT_HUB locations:
+		for a hub l, transport from a hub ll of region rr additionally costs
+		TransportCostInterReg for the region pair (rr, r). If config['tr_interreg_costs']
+		is "product_specific", TransportCostInterReg is also indexed by product, i.e.
+		TransportCostInterReg[rr,r,tr,p,y] replaces TransportCostInterReg[rr,r,tr,y] below.
 		::
 
 			if HubLocation[l]==0
@@ -2014,9 +2022,10 @@ class itom_hub_tinyomo(object):
 	def NCC3_TotalAnnualMaxNewCapacityConstraint_rule(self, t, y):
 		"""
 		*Constraint:* there can be a maximum limit on new commissioned capacity
-        for a particular technology and year (sum of all regions).
+		for a particular technology and year (sum of all regions).
+		::
 
-		sum(NewCapacity(r, t, y) for r in REGION) <= TotalAnnualMaxNewCapacity(t, y)
+			sum(NewCapacity(r, t, y) for r in REGION) <= TotalAnnualMaxNewCapacity(t, y)
 		"""
 		if self.TotalAnnualMaxNewCapacity.get_value(t, y) != self.HighMaxDefault:
 			lhs = [(1, [self.NewCapacity.get_index_label(r, t, y) for r in self.REGION.values])]
@@ -2367,6 +2376,7 @@ class itom_hub_tinyomo(object):
 		*Constraint:* for each emission type and year total emissions over all
 		regions should be lower than the emission limit entered by the analyst.
 		::
+
 			sum(AnnualEmissions(r, e, y) for r in REGION) <= TotalAnnualEmissionLimit(e, y) - sum(AnnualExogenousEmission(r, e, y) for r in REGION)
 		"""
 

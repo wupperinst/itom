@@ -259,6 +259,13 @@ TRANSPORTMODE, m = MODE_OF_OPERATION, e = EMISSION.
    :widths: 20, 20, 5, 10, 30
    :header-rows: 1
 
+**Emissions**
+
+.. csv-table::
+   :file: csv/param_emission_cons.csv
+   :widths: 20, 20, 5, 10, 30
+   :header-rows: 1
+
 
 ResidualCapacity
 -----------------
@@ -308,6 +315,28 @@ ways.
 Transport routes that use a multi-purpose transport mode must be defined in both parameters for each
 product that can be transported with this one transport mode, ***with the same capacity*** for each product
 representing the overall capacity of the transport link.
+
+
+TransportCostInterReg
+----------------------
+
+This parameter is only used with the option “transport hub”. It adds a cost to transport between
+transport hubs of different regions, on top of *TransportCostByMode* (see `Transport Costs`_ below).
+The two REGION columns in the input dataset mean “region from” and “region to”, respectively in that
+order, so costs can differ by direction. Region pairs without an entry have no additional cost.
+
+The parameter can be entered in two forms:
+
+* without a PRODUCT column (REGION, REGION, TRANSPORTMODE, YEAR): the same cost applies to every
+  product. This is the original form; existing input data in this form keep working unchanged.
+* with a PRODUCT column (REGION, REGION, PRODUCT, TRANSPORTMODE, YEAR): the cost is product specific,
+  e.g. to reflect that transporting coke, scrap or hydrogen between two regions costs different amounts.
+
+No configuration setting is needed: before the LP problem is built, the framework checks whether
+*TransportCostInterReg.csv* has a PRODUCT column and builds the model accordingly. The console output
+shows which form is used (“TransportCostInterReg is product specific.” or “TransportCostInterReg is
+not product specific.”). Without a *TransportCostInterReg.csv* file, the form without PRODUCT is used,
+with all costs at the default 0.
 
 
 InputActivityRatio & OutputActivityRatio
@@ -434,6 +463,20 @@ in the future, or simply to simulate the impact of potential such decisions. The
 parameters are *LocalTotalAnnualMaxCapacityInvestment* and
 *LocalTotalAnnualMinCapacityInvestment*.
 
+In addition, the new capacity of a technology can be limited for the whole modelled system, i.e. summed
+over all regions (parameter *TotalAnnualMaxNewCapacity*). This reflects limits that do not depend on
+where a technology is built, e.g. how fast manufacturers, supply chains or skilled labour allow a new
+technology to be built up::
+
+   Const. NCC3_TotalAnnualMaxNewCapacityConstraint(t,y):
+
+         SUM_regions NewCapacity[r,t,y]
+         <= TotalAnnualMaxNewCapacity[t,y]
+
+The constraint is only generated for technologies and years where *TotalAnnualMaxNewCapacity* is
+given; with the default value no limit applies. It is defined in the models with transport hub
+(*abstract_itom_hub* and the classes derived from it, and all tinyomo models).
+
 Installed capacity
 -------------------
 
@@ -537,6 +580,60 @@ hub technologies (therefore use = production) and exit the hub::
         = Production[product] in Hub
         = SUM_locations Transport[product] Hub to L
 
+Emissions
+----------
+
+Emissions are calculated from the activity of technologies. For each location, technology, mode of
+operation and year, the emissions of each emission type are the activity multiplied by the parameter
+*EmissionActivityRatio*. They are then summed up per region and year (*AnnualEmissions*) and over the
+model years (*ModelPeriodEmissions*). Emissions not caused by any modelled technology can be added
+with the parameters *AnnualExogenousEmission* and *ModelPeriodExogenousEmission*::
+
+    AnnualEmissions[r,e,y] = SUM_technologies SUM_locations in r SUM_modes
+                             Activity * EmissionActivityRatio
+
+    ModelPeriodEmissions[r,e] = SUM_years AnnualEmissions[r,e,y]
+                                + ModelPeriodExogenousEmission[r,e]
+
+Note that *ModelPeriodEmissions* sums the model years as they are (one value per item in the set YEAR),
+it does not multiply them by *TimeStep*. Model period limits must be given on the same basis.
+
+Upper limits can be set on emissions, per region or for the whole modelled system (sum of all regions),
+and per year or for the whole modelling period:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20, 40, 40
+
+   * -
+     - per year
+     - whole modelling period
+   * - per region
+     - *E9_AnnualEmissionsLimit(r,e,y)*, parameter *AnnualEmissionLimit*
+     - *E10_ModelPeriodEmissionsLimit(r,e)*, parameter *ModelPeriodEmissionLimit*
+   * - all regions
+     - *E11_TotalAnnualEmissionsLimit(e,y)*, parameter *TotalAnnualEmissionLimit*
+     - *E12_TotalModelPeriodEmissionsLimit(e)*, parameter *TotalModelPeriodEmissionLimit*
+
+The limits for all regions are::
+
+   Const. E11_TotalAnnualEmissionsLimit(e,y):
+
+         SUM_regions (AnnualEmissions[r,e,y] + AnnualExogenousEmission[r,e,y])
+         <= TotalAnnualEmissionLimit[e,y]
+
+   Const. E12_TotalModelPeriodEmissionsLimit(e):
+
+         SUM_regions ModelPeriodEmissions[r,e]
+         <= TotalModelPeriodEmissionLimit[e]
+
+Both include exogenous emissions: E11 adds *AnnualExogenousEmission* explicitly, E12 through
+*ModelPeriodEmissions*. A limit for all regions lets the model decide in which regions emissions are
+reduced, e.g. to represent an emission budget shared by several countries. Limits per region and for all
+regions can be combined; the tighter one binds. Each constraint is only generated where its parameter
+is given; with the default value no limit applies. E11 and E12 are defined in the models with transport
+hub (*abstract_itom_hub* and the classes derived from it, and all tinyomo models).
+
 Last but not least the constraints related to costs presented below make up their own category of core constraints.
 
 Investment Costs, Operational Costs & Emission Costs
@@ -562,6 +659,22 @@ a given product are the costs of transporting this product FROM other locations 
 that location (as the sum of the quantities transported per mode of transport multiplied
 by the specific costs of each mode of transport). In other words, the importer is the
 buyer and pays the transport costs.
+
+With the option “transport hub”, transport between regions goes through the transport hubs. A hub
+receiving a product from the hub of another region pays, in addition to *TransportCostByMode* of its own
+region, the inter-regional transport cost *TransportCostInterReg* for this pair of regions (from the
+region of the sending hub to the region of the receiving hub). For transport between a hub and other
+locations, and for any location that is not a hub, only *TransportCostByMode* applies::
+
+   Const. TC1_LocalTransportCosts(l,p,y), for a hub l in region r:
+
+         LocalTransportCost[l,p,y]
+         = SUM_locations ll SUM_modes tr  Transport[ll,l,p,tr,y] * TransportCostByMode[r,tr,y]
+         + SUM_hubs ll in region rr SUM_modes tr  Transport[ll,l,p,tr,y] * TransportCostInterReg[rr,r,tr,y]
+
+If *TransportCostInterReg* is given with a PRODUCT column, the second term uses the product-specific
+cost *TransportCostInterReg[rr,r,tr,p,y]* instead (see `TransportCostInterReg`_ in the parameters
+section).
 
 When aggregated at the regional level, transport costs include both intra-regional transport *and*
 imports from other regions. There is no double-counting, however, since transport costs are only

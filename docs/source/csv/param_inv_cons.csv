@@ -1,3 +1,4 @@
 param, index, default, unit, description
 LocalTotalAnnualMaxCapacityInvestment,"LOCATION, TECHNOLOGY, YEAR",0,GJ or Mt,Maximum new capacity each year. Use this to allow the model investing in existing technologies.
 LocalTotalAnnualMinCapacityInvestment,"LOCATION, TECHNOLOGY, YEAR",0,GJ or Mt,Minimum new capacity each year. Use this to reflect political or corporate targets.
+TotalAnnualMaxNewCapacity,"TECHNOLOGY, YEAR",1e20,GJ or Mt,"Maximum new capacity of a technology each year, summed over all regions. Use this to limit how fast a technology can be built up across the whole modelled system. With the default, no limit applies."

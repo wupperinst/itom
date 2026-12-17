@@ -30,6 +30,10 @@ class abstract_itom_hub(object):
     **Constructor arguments:**
         *InputPath [optional]: string*
             Path to directory of csv input data files. Default: None.
+        *tr_interreg_costs [optional]: string*
+            "not_product_specific" if TransportCostInterReg is indexed by REGION, REGION, TRANSPORTMODE, YEAR, or
+            "product_specific" if it is also indexed by PRODUCT. run.py sets it from the columns of
+            TransportCostInterReg.csv. Default: "not_product_specific".
 
     **Public class attributes:**
         *model: Pyomo AbstractModel object*
@@ -877,8 +881,22 @@ class abstract_itom_hub(object):
         cost of transporting the produced product FROM other locations (i.e. cost
         of imports) is the sum of the quantities transported per mode of transport
         multiplied by the specific costs of each mode of transport per region.
-        Transport between regions occurs between the TRANSPORT_HUB locations. The transport
-        cost is defined for each region pair.
+        Transport between regions occurs between the TRANSPORT_HUB locations:
+        for a hub l, transport from a hub ll of region rr additionally costs
+        TransportCostInterReg for the region pair (rr, r). If tr_interreg_costs is
+        "product_specific", TransportCostInterReg is also indexed by product.
+        ::
+
+            if HubLocation[l]==0
+                LocalTransportCost[l,p,y] == sum(sum(Transport[ll,l,p,tr,y] * TransportCostByMode[r,tr,y]
+                    for tr with TransportRoute[ll,l,p,tr,y]==1) for ll in LOCATION)
+
+            if HubLocation[l]==1
+                LocalTransportCost[l,p,y] == (same as above)
+                    + sum(sum(Transport[ll,l,p,tr,y] * TransportCostInterReg[rr,r,tr,y]
+                    for tr with TransportRoute[ll,l,p,tr,y]==1) for hubs ll in region rr)
+
+        where r is the region of l.
         '''
         if self.model.HubLocation[l]==0:
             return self.model.LocalTransportCost[l,p,y] == sum(sum(self.model.Transport[ll,l,p,tr,y] * sum(self.model.TransportCostByMode[r,tr,y] * self.model.Geography[r,l] for r in self.model.REGION) for tr in [trm for trm in self.model.TRANSPORTMODE if self.model.TransportRoute[ll,l,p,trm,y]==1]) for ll in self.model.LOCATION)
@@ -991,6 +1009,9 @@ class abstract_itom_hub(object):
         '''
         *Constraint:* there can be a maximum limit on new commissioned capacity
         for a particular technology and year (sum of all regions).
+        ::
+
+            sum(NewCapacity[r,t,y] for r in REGION) <= TotalAnnualMaxNewCapacity[t,y]
         '''
         if self.model.TotalAnnualMaxNewCapacity[t,y] != self.HighMaxDefault:
             return sum(self.model.NewCapacity[r,t,y] for r in self.model.REGION) <= self.model.TotalAnnualMaxNewCapacity[t,y]
@@ -1180,8 +1201,11 @@ class abstract_itom_hub(object):
 
     def E11_TotalAnnualEmissionsLimit_rule(self, model,e,y):
         '''
-        *Constraint:* for each emission type, and year total emissions 
-        should be lower than the emission limit entered by the analyst.
+        *Constraint:* for each emission type and year total emissions over all
+        regions should be lower than the emission limit entered by the analyst.
+        ::
+
+            sum(AnnualEmissions[r,e,y] + AnnualExogenousEmission[r,e,y] for r in REGION) <= TotalAnnualEmissionLimit[e,y]
         '''
         if self.model.TotalAnnualEmissionLimit[e,y] != self.HighMaxDefault:
             return sum(self.model.AnnualEmissions[r,e,y] + self.model.AnnualExogenousEmission[r,e,y] for r in self.model.REGION) <= self.model.TotalAnnualEmissionLimit[e,y]
@@ -1190,9 +1214,12 @@ class abstract_itom_hub(object):
 
     def E12_TotalModelPeriodEmissionsLimit_rule(self, model,e):
         '''
-        *Constraint:* for each emission type total emissions over the 
-        whole emission period should be lower than the emission limit entered by 
-        the analyst.
+        *Constraint:* for each emission type total emissions over all regions
+        and the whole emission period should be lower than the emission limit
+        entered by the analyst.
+        ::
+
+            sum(ModelPeriodEmissions[r,e] for r in REGION) <= TotalModelPeriodEmissionLimit[e]
         '''
         if self.model.TotalModelPeriodEmissionLimit[e] != self.HighMaxDefault:
             return sum(self.model.ModelPeriodEmissions[r,e] for r in self.model.REGION) <= self.model.TotalModelPeriodEmissionLimit[e]
