@@ -33,6 +33,9 @@ class abstract_itom(object):
     **Constructor arguments:**
         *InputPath [optional]: string*
             Path to directory of csv input data files. Default: None.
+        *tr_interreg_costs [optional]: string*
+            Not used by this model (no inter-regional transport costs without transport hub).
+            Accepted for the same constructor as abstract_itom_hub. Default: "not_product_specific".
 
     **Public class attributes:**
         *model: Pyomo AbstractModel object*
@@ -84,10 +87,14 @@ class abstract_itom(object):
             - y = YEAR
 
     '''
-    def __init__(self, InputPath=None):
+    def __init__(self, InputPath=None, tr_interreg_costs="not_product_specific"):
 
         # Instantiate pyomo's AbstractModel
         self.model = AbstractModel()
+        # Inter-regional transport costs only exist in the models with transport hub; this model has
+        # no TransportCostInterReg parameter. The argument is accepted so that run.py can create every
+        # model class the same way.
+        self.tr_interreg_costs = tr_interreg_costs
         # Instantiate pyomo's DataPortal
         self.data = DataPortal()
         # Path to directory of csv input data files (optional)
