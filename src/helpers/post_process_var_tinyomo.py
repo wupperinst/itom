@@ -13,7 +13,6 @@ This module provides methods to:
 '''
 
 import os
-import numpy as np
 import pandas as pd
 
 
@@ -46,10 +45,9 @@ def extract_results(scenario_name='', output_path=''):
 		variable_subset.rename(columns = {'value': variable}, inplace=True)
 		set_names = var_overview.iloc[var_index, 2].split(';') # col 1 in var_overview is index_sets
 		#variable_subset.set_index('var_index', inplace = True)
-		#add empty columns
-		for set_index in range(var_overview.iloc[var_index, 1]): # col 1 in var_overview is index_length
-			#print(set_index)
-			variable_subset[f'{set_names[set_index]}'] = np.nan
+		# Index labels are strings, even when the set represents a year.
+		for name in set_names:
+			variable_subset[name] = pd.Series(index=variable_subset.index, dtype=object)
 		for subset_index, _ in enumerate(variable_subset.index): # Iterate over rows
 			sets = variable_subset.iloc[subset_index, 0].split(';')
 			for set_index in range(len(sets)): 	# iterate over columns
@@ -102,7 +100,7 @@ def extract_shadow_prices(scenario_name='', output_path='', input_path=''):
 	# When the last indice is not YEAR (constraint not time dependant) we use the min year to undiscount, i.e. do not remove the discounting.
 	shadow_merged['YEAR'] = shadow_merged['index'].str.split(';').str[-1]
 	shadow_merged['YEAR'] = pd.to_numeric(shadow_merged['YEAR'], errors='coerce')
-	shadow_merged['YEAR'].fillna(min_year, inplace=True)
+	shadow_merged['YEAR'] = shadow_merged['YEAR'].fillna(min_year)
 
 	# The REGION index is used to get the discount rate by merging with the DiscountRate parameter.
 	shadow_merged['REGION'] = shadow_merged['index'].str.split(';').str[0]
